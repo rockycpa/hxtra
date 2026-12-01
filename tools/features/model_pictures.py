@@ -8,6 +8,7 @@ from features import Input, Setting
 FLAG = 'HX_MODEL_PICTURES'
 ARTWORK = 'HX_MODEL_PICTURES_ART'
 ARTWORK_FILE = 'model-pictures.json'
+ASSETS_REPO, ASSETS_TAG = 'wisemandenny/hxtra-ci-assets', 'model-pictures'   # where release.py and Pages get the bundle
 INPUTS = (Input(ARTWORK, path=True),)
 MENU = 'Displays'
 ORDER = 120                         # paint after GR and DSP, so occupied pixels are visible
@@ -20,7 +21,7 @@ BROWSER_PAINT_LIT, BROWSER_PAINT = 0x28d96df0, 0x28dc4dd1
 
 WIDTH, EDIT_HEIGHT, BROWSER_HEIGHT = 74, 23, 32
 IMAGE_TEMPLATE = 0x43              # a stock 16-bit image record
-ENTRY8_LIMIT = 8 * 1024 * 1024
+ENTRY8_LIMIT = 8 * 1024 * 1024    # a cautious cap: the partition holds far more (docs/research/formats/image-store.md)
 
 
 def artwork(path):
@@ -99,7 +100,7 @@ def apply(p):
     size = ((len(entry.data) + 3) & ~3) + sum((len(item) + 3) & ~3 for item in entry.items)
     size += 8 * (original_items + len(entry.items))
     if size > ENTRY8_LIMIT:
-        raise SystemExit('model_pictures: the image store exceeds its 8 MiB boot read window')
+        raise SystemExit('model_pictures: the image store would pass 8 MiB')
     m = p.module(MODULE, inc=inc(rows))
     p.chain_ptr(EDIT_PAINT_LIT, EDIT_PAINT, before=m['model_pictures_erase'], after=m['model_pictures_edit'])
     p.chain_ptr(PARAM_PAINT_LIT, PARAM_PAINT, before=m['model_pictures_erase'], after=m['model_pictures_params'])

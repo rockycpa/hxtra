@@ -197,3 +197,19 @@ def test_release_pins_model_pictures(monkeypatch, model_pictures_art):
     assert m4cache.build_inputs([model_pictures.FLAG])[model_pictures.ARTWORK] == str(model_pictures_art)
     cache = m4cache.make("stock.hxf", "v1")
     assert cache["assets"] == {model_pictures.ARTWORK_FILE: hashlib.sha256(model_pictures_art.read_bytes()).hexdigest()}
+
+
+def test_release_fetches_model_pictures_unless_given(monkeypatch, tmp_path):
+    import release
+    from features import model_pictures
+
+    calls = []
+    monkeypatch.setattr(release.subprocess, "run", lambda cmd, **kw: calls.append(cmd))
+    monkeypatch.setenv(model_pictures.ARTWORK, "mine.json")
+    release.fetch_model_pictures(str(tmp_path))
+    assert calls == []
+    monkeypatch.delenv(model_pictures.ARTWORK)
+    release.fetch_model_pictures(str(tmp_path))
+    assert calls == [["gh", "release", "download", "model-pictures", "-R", "wisemandenny/hxtra-ci-assets",
+                      "-p", "model-pictures.json", "-D", str(tmp_path), "--clobber"]]
+    assert os.environ[model_pictures.ARTWORK] == str(tmp_path / "model-pictures.json")

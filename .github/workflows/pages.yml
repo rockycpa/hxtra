@@ -52,7 +52,7 @@ jobs:
         run: |
           if jq -e '.features | index("HX_MODEL_PICTURES") != null' _site/m4cache.json > /dev/null; then
             sha=$(jq -er '.assets["model-pictures.json"]' _site/m4cache.json)
-            gh release download "$TAG" -R wisemandenny/hxtra-ci-assets -p model-pictures.json -D _site
+            gh release download model-pictures -R wisemandenny/hxtra-ci-assets -p model-pictures.json -D _site
             echo "$sha  _site/model-pictures.json" | sha256sum -c -
           fi
       - uses: actions/configure-pages@v5

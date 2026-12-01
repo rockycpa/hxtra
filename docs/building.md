@@ -103,10 +103,11 @@ has a `models` list of internal model names, an `edit` hex string for a 74 × 23
 tile, and a `browser` hex string for a 74 × 32 tile. Pixels are little-endian
 RGB565 with red in the low bits and zero for transparency, in columns from bottom to top.
 
-For a Pages release, set `HX_MODEL_PICTURES_ART` to the same `model-pictures.json`
-provided in the matching release of the private `hxtra-ci-assets` repository.
-The build cache pins its SHA-256. Pages verifies the bundle against that pin
-before deployment, and the setup page uses the bundle supplied with the release.
+For a release, `tools/release.py` downloads `model-pictures.json` from the
+`model-pictures` release of the private `hxtra-ci-assets` repository, unless
+`HX_MODEL_PICTURES_ART` names a bundle. The build cache pins its SHA-256. Pages
+downloads the same bundle, checks it against that pin and publishes it with the
+setup page, which builds it in.
 
 ## Build in the browser
 
