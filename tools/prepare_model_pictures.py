@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import re
 import struct
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 import image_store
@@ -50,7 +51,7 @@ def fetch_artwork(record, cache):
     expected = record['sha256']
     if path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == expected:
         return path
-    request = Request(record['source_url'], headers={'User-Agent': 'HXtra Model Pictures'})
+    request = Request(quote(record['source_url'], safe=':/()'), headers={'User-Agent': 'HXtra Model Pictures'})   # some catalog names have spaces
     with urlopen(request, timeout=30) as stream:
         data = stream.read(MAX_DOWNLOAD + 1)
     if len(data) > MAX_DOWNLOAD or hashlib.sha256(data).hexdigest() != expected:

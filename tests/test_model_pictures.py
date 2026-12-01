@@ -257,3 +257,17 @@ def test_downloader_checks_cached_and_fetched_hashes(tmp_path, monkeypatch):
     assert prepare.fetch_artwork(record, tmp_path).read_bytes() == b'verified photo'
     monkeypatch.setattr(prepare, 'urlopen', lambda *args, **kwargs: pytest.fail('verified file should be reused'))
     assert prepare.fetch_artwork(record, tmp_path) == cache
+
+
+def test_downloader_encodes_spaces_in_urls(tmp_path, monkeypatch):
+    import hashlib
+    import io
+
+    import prepare_model_pictures as prepare
+
+    record = {'source_file': 'cab.jpg', 'source_url': 'https://line6.com/images/Cab_HX_4x12_Mandarin EM-90x90.jpg',
+              'sha256': hashlib.sha256(b'photo').hexdigest()}
+    urls = []
+    monkeypatch.setattr(prepare, 'urlopen', lambda request, **kwargs: urls.append(request.full_url) or io.BytesIO(b'photo'))
+    prepare.fetch_artwork(record, tmp_path)
+    assert urls == ['https://line6.com/images/Cab_HX_4x12_Mandarin%20EM-90x90.jpg']
