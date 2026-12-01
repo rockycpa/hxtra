@@ -71,3 +71,14 @@ def model_pictures_art(tmp_path):
         'browser': 'e007' * (feature.WIDTH * feature.BROWSER_HEIGHT),
     }]}))
     return path
+
+
+@pytest.fixture
+def every_feature(model_pictures_art):
+    """Every feature's switch on, with the inputs a switch alone can't give."""
+    import features
+    from features import model_pictures
+
+    env = {f: '1' for m in features.load() for f in features.flags(m)}
+    env[model_pictures.ARTWORK] = str(model_pictures_art)
+    return env
