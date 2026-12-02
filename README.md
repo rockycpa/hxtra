@@ -58,7 +58,7 @@ The setup page builds HXtra locally from your own firmware file, right in your b
 
 ## Features
 
-HXtra's settings and block knobs have teal labels, so you can tell them from the stock ones at a glance.
+HXtra's settings and block knobs have teal labels, so you can tell them from the stock ones at a glance. Label Color (Global Settings > Displays, beside Tap LED Color) picks another colour, or White for stock labels.
 
 <sub>*Demos were recorded from a real HX Stomp's screen, along with its audio and button presses, then overlaid on a simulated HX Stomp.*</sub>
 
@@ -206,7 +206,7 @@ The meter also shows while you edit the compressor, so you can dial in Threshold
   - **Main L/R**: as stock.
   - **Send/USB**: to your computer on USB 3/4, so you monitor through your DAW. Main and the phones play what the computer sends back. The Send jacks get it too.
   - **USB Only**: to your computer only; the Send jacks stay silent.
-  - **Main+Snd**: Main L/R as usual, plus a copy to the Send jacks and USB 3/4.
+  - **Main+Snd**: Main L/R as usual, plus a copy to the Send jacks and USB 3/4, taken before Global EQ and the Volume knob: a front-of-house feed.
 - Don't use Send/USB or Main+Snd in a preset with an FX Loop block: it feeds back.
 
 ### <img src="docs/assets/icons/footswitch-view.svg" width="28" height="28" align="top" alt=""> Footswitch View
@@ -227,6 +227,14 @@ Sends a MIDI message out of MIDI Out and USB when the block turns on or off (a f
 - **Type** (CC, PC): CC sends CC Num with On when the block turns on and with Off when it turns off; PC sends program change Num when it turns on.
 - **Num** (0 … 127): the CC or program number.
 - **On**, **Off** (0 … 127): the CC's value as the block turns on and off.
+
+### <img src="docs/assets/icons/phones-block.svg" width="28" height="28" align="top" alt=""> Phones Block
+
+*New block: Send/Return › Phones, and Global Settings › Ins/Outs › Phones Monitor. On the setup page: the DSP features' MIDI and Phones blocks box, off until ticked*
+
+- **Phones Monitor** (Main L/R, Send, HP Block): HP Block makes the phones play only what the Phones blocks send them, still through the Volume knob. Main L/R, the Send jacks and USB play as usual. Main L/R and Send are the stock choices.
+- **Level** (−60 … +6 dB): what the block sends to the phones. **Dry Thru** (−60 … +6 dB): what it passes on down the chain. −60 dB is off.
+- It works beside USB & Send Routing: both settings ride to the DSP in one word.
 
 ### <img src="docs/assets/icons/real-names.svg" width="28" height="28" align="top" alt=""> Real Block Names
 
@@ -389,6 +397,7 @@ HXtra itself doesn't: it runs on the processor that drives the screen and footsw
 - **Noise Gate Input Sidechain**, on each Noise Gate block
 - **USB & Send Routing**, to move path A's output
 - **MIDI Block**, while the block is in a preset
+- **Phones Block**, while the block is in a preset, and on the phones' two gains while Phones Monitor is HP Block
 - **NAM A2 Lite** blocks, like any amp block
 
 If you hear crackling, leave those out on the setup page.
@@ -399,7 +408,7 @@ If you hear crackling, leave those out on the setup page.
 <td valign="top">
 
 ### <img src="docs/assets/icons/faq-choose.svg" width="28" height="28" align="top" alt=""> Can I choose which features I get?
-Partly. On the setup page you pick the **DSP features**: how many NAM A2 Lite blocks (3, 2, 1 or none), the gain reduction meter, the Metronome, the FX Loop gate, USB & Send Routing, Input Sidechain and the MIDI block. They share the HX Stomp's spare DSP memory, so the page shows what's left as you tick, and fewer NAM blocks leave room for more of the others. Real block names is a box too. Every other feature is always in; to leave one of those out, [build it yourself](docs/building.md).
+Partly. On the setup page you pick the **DSP features**: how many NAM A2 Lite blocks (3, 2, 1 or none), the gain reduction meter, the Metronome, the FX Loop gate, USB & Send Routing, Input Sidechain, and the MIDI and Phones blocks (one box). They share the HX Stomp's spare DSP memory, so the page shows what's left as you tick, and fewer NAM blocks leave room for more of the others. Real block names is a box too. Every other feature is always in; to leave one of those out, [build it yourself](docs/building.md).
 
 &nbsp;
 
