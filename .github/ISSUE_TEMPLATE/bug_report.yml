@@ -66,6 +66,7 @@ body:
         - label: MIDI and Phones blocks (HX_MIDI_BLOCK)
         - label: Hold Sustain block (HX_HOLD_SUSTAIN)
         - label: Real block names (HX_REAL_NAMES)
+        - label: Setlists (HX_SETLISTS)
   - type: dropdown
     id: features
     attributes:
@@ -87,6 +88,7 @@ body:
         - Gain-reduction meter
         - Tuner settings
         - Real block names
+        - Setlists
         - Custom boot screen
         - NAM A2 Lite
         - The setup page or installing
