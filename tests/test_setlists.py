@@ -1,5 +1,6 @@
 """tools/features/setlists.py and src/m4/setlists.s: the handlers in unicorn (tests/m4emu.py) against stubbed firmware: the preset
-load's current and explicit setlists, CC 32, the tick's poll of the Setlist setting, and the creation of missing setlists at boot."""
+load's current and explicit setlists, CC 32 and Program Change, the tick's poll of the Setlists and Setlist settings, the creation of
+missing setlists, and the stock behaviour while Setlists is Off."""
 import struct
 
 import features
@@ -9,6 +10,7 @@ from features import setlists as sl
 MODS = features.load()
 IDS = setting_ids.by_name()
 ID = IDS['setlists.current']
+EN_ID = IDS['setlists.enabled']
 MOD = 0x28e60000
 GET_VALUE, VIRT_SET, STOCK_LOAD = 0x28e1f844, 0x28700400, 0x28700600
 CUR = 0x2822a2e4
@@ -29,6 +31,7 @@ RENAME_STOCK, WRITE_DIR, READ_FILE, PARSE_DIR = 0x28df11c4, 0x28def790, 0x28def6
 SAVE_OK_TABLE, SAVE_OK_NONE, SAVE_OK_BACK = 0x28dcae7e, 0x28dcadec, 0x28dcaf7a
 STOCK_NAME, SAVE_VIEW, VIEW = 0x2822a2ec, 0x2812be04, 0x28810000
 LOC_TEXT, LOC_SET, NAME_SET = 0x28dd0454, 0x28dc5f20, 0x28dc5fb8
+REPLY, SAME_PRESET = 0x28e15e6c, 0x28df0244
 SAVE_STATE = 0x28830000                                   # the Save screen's key and turn listeners' state: [+0] the view
 _code = {}
 
@@ -38,19 +41,21 @@ def cstr(m, va, n=64):
 
 
 class Setlists:
-    def __init__(self, m4emu, current=0, slot=41, busy=0, missing=()):
+    def __init__(self, m4emu, current=0, slot=41, busy=0, missing=(), enabled=1, made=1):
         if 'code' not in _code:
             _code['code'] = m4emu.assemble('src/m4/setlists.s', MODS, IDS, virt_set=VIRT_SET, inc={'load.inc': INC, 'usb.inc': '.equ CMD, 0x64' + chr(10)})
         code, self.sym = _code['code']
         self.m = m = m4emu.M4(code, MOD)
-        self.value, self.missing = None, set(missing)
+        self.value, self.missing, self.enabled = None, set(missing), enabled
+        m.u32(self.at('sl_data') + 0xc, enabled)
+        m.u32(self.at('sl_data') + 0x10, made)
         m.u32(CUR, current)
         m.stub(GET_VALUE, self._get)
         m.stub(VIRT_SET, lambda m: (setattr(self, 'value', m.reg('r1')), m.reg('r0', 0)))
         m.stub(STOCK_LOAD)
         m.stub(GET_REF, lambda m: (m.u32(m.reg('r0'), current), m.u32(m.reg('r0') + 4, slot), m.reg('r0', 0)))
         m.stub(BUSY, lambda m: m.reg('r0', busy))
-        for fn in (CRIT_IN, CRIT_OUT, KICK, LOCK, UNLOCK, INIT_TAIL, NAME_GET, SAVE_PRESET, SWAP, WLOCK, WUNLOCK,
+        for fn in (CRIT_IN, CRIT_OUT, KICK, REPLY, SAME_PRESET, LOCK, UNLOCK, INIT_TAIL, NAME_GET, SAVE_PRESET, SWAP, WLOCK, WUNLOCK,
                    LIST_SEL, RECT_VIS, IMG_VIS, TEXT_VIS, REDRAW, SET_VIEW, SET_PANEL, RENAME_STOCK, WRITE_DIR,
                    PARSE_DIR, *HOOKED.values()):
             m.stub(fn)
@@ -83,6 +88,10 @@ class Setlists:
         m.write(0x28e3a8a4, b'New Preset\0')
 
     def _get(self, m):
+        if m.reg('r0') == EN_ID:
+            m.write(m.reg('r1'), struct.pack('<BxxxI', 2, self.enabled))
+            m.reg('r0', 0)
+            return
         if self.value is None:
             m.reg('r0', -3 & 0xffffffff)
             return
@@ -141,7 +150,12 @@ def test_explicit_load_is_that_setlist_and_is_noted(m4emu):
 
 def test_hx_edit_load_is_explicit_even_for_setlist_1(m4emu):
     s = Setlists(m4emu, current=3)
-    s.m.call(s.at('sl_explicit'), 0, 9)
+    sp = 0x28f00000
+    s.m.u32(sp + 0x20, 0), s.m.u32(sp + 0x24, 9)
+    s.m.call(s.at('sl_hx_edit'), 1, 2, 3, 4)
+    assert s.m.calls(REPLY)[0][:4] == (1, 2, 3, 4), 'the reply as it was'
+    assert s.m.u32(sp + 0x20) == 0x100 and s.m.u32(sp + 0x24) == 9
+    s.m.call(s.at('sl_load'), 0x100, 9)
     assert s.loads() == [(0, 9)]
     assert s.data(2) == 1
 
@@ -152,17 +166,37 @@ def test_other_setlists_pass_through(m4emu):
     assert s.loads() == [(5, 1)] and s.data(2) == 0
 
 
-def test_cc32_queues_that_setlist_at_the_current_preset_number(m4emu):
+def program_change(s, preset):
+    """The stock Program Change's calls around its pending load: the current-preset test, then the write and CRIT_OUT."""
+    s.m.call(s.at('sl_pc_same'), 0, preset)
+    s.m.u32(PEND_SET, 0), s.m.u32(PEND_SLOT, preset)
+    s.m.reg('r0', 0x77)
+    s.m.call(s.at('sl_pc'), 0x77)
+    assert s.m.calls(CRIT_OUT)[-1][0] == 0x77, 'CRIT_OUT keeps its r0'
+
+
+def test_cc32_sets_the_setlist_of_the_next_program_change(m4emu):
     s = Setlists(m4emu, current=0, slot=41)
     s.m.call(s.at('sl_cc'), 32, 2)
-    assert s.queued() == (0x102, 41, 1)
+    assert s.queued() == (0, 0, 0), 'no load of its own'
+    program_change(s, 7)
+    assert s.m.calls(SAME_PRESET)[-1][:2] == (2, 7), "tested against setlist 3's preset 8"
+    assert s.queued()[:2] == (0x102, 7)
+    program_change(s, 8)
+    assert s.m.calls(SAME_PRESET)[-1][:2] == (0, 8) and s.queued()[:2] == (0, 8), 'once: the next one is the current setlist'
 
 
-def test_cc32_out_of_range_other_ccs_and_busy_do_nothing(m4emu):
-    for cc, val, busy in ((32, 8, 0), (7, 1, 0), (69, 2, 0), (32, 1, 1)):
-        s = Setlists(m4emu, busy=busy)
+def test_program_change_alone_stays_in_the_current_setlist(m4emu):
+    s = Setlists(m4emu, current=4)
+    program_change(s, 3)
+    assert s.m.calls(SAME_PRESET)[-1][:2] == (4, 3) and s.queued()[:2] == (0, 3)
+
+
+def test_cc32_out_of_range_other_ccs_and_off_do_nothing(m4emu):
+    for cc, val, enabled in ((32, 8, 1), (7, 1, 1), (69, 2, 1), (32, 1, 0)):
+        s = Setlists(m4emu, enabled=enabled)
         s.m.call(s.at('sl_cc'), cc, val)
-        assert s.queued() == (0, 0, 0), (cc, val, busy)
+        assert s.data(5) == 0, (cc, val, enabled)
 
 
 def test_tick_waits_then_polls(m4emu):
@@ -207,9 +241,12 @@ def test_poll_stores_an_explicit_choice_in_the_setting(m4emu):
     assert s.queued() == (0, 0, 0), 'no load back to the old setting'
 
 
-def test_boot_creates_only_missing_setlists(m4emu):
-    s = Setlists(m4emu, missing={1, 4, 7})
+def test_the_first_explicit_load_while_on_creates_only_missing_setlists(m4emu):
+    s = Setlists(m4emu, missing={1, 4, 7}, made=0)
     s.m.call(s.at('sl_boot'))
+    assert s.writes == [], 'nothing at boot'
+    s.m.log.clear()
+    s.m.call(s.at('sl_load'), 0x100, 3)
     assert [w[4][0] for w in s.writes] == [1, 4, 7]
     for w in s.writes:
         n = w[4][0]
@@ -218,7 +255,65 @@ def test_boot_creates_only_missing_setlists(m4emu):
         assert (w[5], w[6], w[7]) == (n * 126, n * 126 + 125, b'New Preset')
     assert s.m.u32(0x2822d2cc) == 0x7e
     tail = [at for at, _ in s.m.log]
-    assert tail[0] == LOCK and tail[-2:] == [UNLOCK, INIT_TAIL]
+    assert tail[0] == LOCK and tail[-2:] == [UNLOCK, STOCK_LOAD] and s.loads() == [(0, 3)]
+    assert s.data(4) == 1
+    s.writes.clear()
+    s.m.call(s.at('sl_load'), 0x102, 3)
+    assert s.writes == [] and s.m.calls(LOAD_SETLIST) and len(s.m.calls(LOAD_SETLIST)) == 7, 'once a boot'
+
+
+def test_off_creates_nothing(m4emu):
+    s = Setlists(m4emu, missing={1, 4, 7}, made=0, enabled=0)
+    s.m.call(s.at('sl_explicit'), 0, 3)
+    assert s.writes == [] and s.m.calls(LOAD_SETLIST) == []
+
+
+def test_off_is_one_setlist(m4emu):
+    s = Setlists(m4emu, current=0, enabled=0)
+    assert s.m.call(s.at('sl_count')) == 1
+    for setlist in (0, 0x100, 0x103, 5):
+        s.m.call(s.at('sl_load'), setlist, 9)
+    assert s.loads() == [(0, 9)] * 4 and s.data(2) == 0
+    s.m.call(s.at('sl_open'), VIEW)
+    assert s.ui()[0] == 0 and len(s.m.calls(SET_VIEW)) == 1, 'Home opens the stock preset list'
+    s.m.call(s.at('sl_dname'), 0x28e3a8a4)
+    assert s.locs == [b'New Preset'], 'no setlist before the name'
+    save_screen(s)
+    s.m.call(s.at('sl_save_key'), s.event(3, 1), SAVE_STATE)
+    assert s.m.calls(HOOKED['SAVE_KEY']) and s.m.u32(s.at('sl_dest')) == 0
+    s = Setlists(m4emu, enabled=1)
+    assert s.m.call(s.at('sl_count')) == 8
+
+
+def test_turning_on_loads_the_setting_and_off_goes_back_to_setlist_1(m4emu):
+    s = Setlists(m4emu, current=0, slot=41, enabled=0)
+    s.value = 0
+    s.m.call(s.at('sl_poll'))
+    assert s.queued() == (0, 0, 0), 'Off and in setlist 1: nothing'
+    s.enabled = 1
+    s.m.call(s.at('sl_poll'))
+    assert s.queued() == (0x100, 41, 1) and s.data(3) == 1, 'On: the saved setlist loads even when it is 1, to create the others'
+    s.m.write(PEND_FLAG, b'\0')
+    s.m.u32(CUR, 2)
+    s.enabled = 0
+    s.m.call(s.at('sl_poll'))
+    assert s.queued() == (0x100, 41, 1) and s.data(3) == 0
+    s.m.call(s.at('sl_explicit'), 0, 41)
+    s.m.call(s.at('sl_poll'))
+    assert s.value == 0 and s.data(2) == 0, 'Off: an explicit load is not stored'
+
+
+def test_turning_on_or_off_while_busy_retries(m4emu):
+    s = Setlists(m4emu, current=2, busy=1, enabled=1)
+    s.value = 2
+    s.enabled = 0
+    s.m.call(s.at('sl_poll'))
+    assert s.data(3) == 1, 'still On: tried again next poll'
+    s = Setlists(m4emu, busy=1, enabled=0)
+    s.value = 2
+    s.enabled = 1
+    s.m.call(s.at('sl_poll'))
+    assert s.data(3) == 0
 
 
 def test_sites_are_stock(m4emu):

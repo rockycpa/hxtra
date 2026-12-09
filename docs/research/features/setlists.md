@@ -2,6 +2,15 @@
 
 Eight setlists of 126 presets instead of one. Status tags as in [conventions.md](../conventions.md).
 
+## On and Off [verified offline: tests/test_setlists.py; not yet on the unit]
+
+- Built into every web page build, HX Stomp only (`STOMP_ONLY`: an HX Stomp XL build leaves it out).
+- **Global Settings > Setlists** (`setlists.enabled`, virtual `0xf9`, container 114 bits 8..9), Off by default. The LED tick's poll copies it into `sl_data` every 50 ms; every hook reads that copy.
+- **Off** behaves as the stock: the setlist count (`0x28df11a8`, owned) is 1, every load is of setlist 1 (`min(setlist, 0)`, as the stock), Home's press opens the stock preset list, the Save screen has no setlist choice or `S1` prefix, Home has no tag, CC 32 is ignored, and nothing is created.
+- **Turning it Off** loads setlist 1 at the current preset number when the unit was elsewhere. The Setlist setting keeps its value, so turning it On again goes back there.
+- **Turning it On** (in the menu, or On at boot) queues an explicit load of the Setlist setting's setlist at the current preset number, even setlist 1. The first explicit load while On (`sl_explicit`) creates any of setlists 2–8 that has no file (`sl_create`), once a boot, under the directory cache's lock. Nothing is created at boot itself.
+- The current setlist (`setlists.current`) is now virtual `0xf8` (container 114 bits 4..7; `0xf5` is More Blocks'). It is a `Setting(shown=False)`: kept, with its ID and limits, on no menu page.
+
 ## On the unit [verified on unit, RAM runs, 2026-12-08]
 
 - **Picking a setlist:**
@@ -10,12 +19,21 @@ Eight setlists of 126 presets instead of one. Status tags as in [conventions.md]
   - Press again to go Home.
   - ACTION renames the highlighted setlist on the stock Save screen (mode 4, 16 characters).
 - **No wraparound:** the footswitches, the preset scroll and MIDI Program Change stay inside the current setlist.
-- **MIDI CC 32**, values 0–7, picks setlist 1–8 and keeps the preset slot.
+- **MIDI CC 32**, values 0–7, picks setlist 1–8 for the next Program Change (changed after the RAM runs: see below).
 - **Saving into any setlist:** on the Save screen (mode 0), pressing the Upper Knob steps through setlists 1–8. The setlist is shown in front of the destination preset's name ("1A  S3 New Preset"), and turning the knob still picks the slot.
   - After saving, the unit is on the copy, the same as when stock saves to a different slot.
   - Checked over USB: a copy from setlist 1 into setlist 3 landed in setlist 3, and setlists 1 and 2 were unchanged.
-- **At boot**, any of setlists 2–8 that has no file is created with 126 "New Preset"s.
-- **Remembering the current setlist** across power cycles uses virtual setting `0xf5` (`setlists.current`, container 114 bits 4..7). This needs an install to verify.
+- **Creating setlists:** any of setlists 2–8 that has no file is created with 126 "New Preset"s (at boot in these runs; now at the first load after Setlists turns On, see above).
+- **Remembering the current setlist** across power cycles uses `setlists.current` (now `0xf8`). This needs an install to verify.
+
+## MIDI and HX Edit [verified offline: tests/test_setlists.py; not yet on the unit]
+
+- **CC 32** (0–7, while On) only notes a setlist (`sl_data` +0x14); it loads nothing. The next Program Change uses it once:
+  - its test of whether the preset is already current (`bl 0x28df0244` at `0x28d9b0dc`, owned) is given that setlist instead of 0;
+  - after it writes the pending load (setlist 0, preset), its `CRIT_OUT` call at `0x28d9b0fa` (owned) goes to `sl_pc`, which rewrites the pending setlist to that one | `EXPLICIT`, still inside the critical section, keeping `CRIT_OUT`'s r0.
+  - So a CC 32 sent right before a Program Change can no longer be overwritten by it in the one pending-load slot, which is how it landed in the old setlist.
+- A Program Change alone tests and loads in the current setlist.
+- **HX Edit's preset select** (command 0x14, `0x28e1b2d8`): its reply at `0x28e1b300` (owned) goes to `sl_hx_edit`, which ORs `EXPLICIT` into the setlist the request carried (`[sp, #0x20]`) before the stock call at `0x28e1b308` reads it. [More blocks](https://github.com/wisemandenny/hxtra/pull/270) owns that call. The preset load hook then treats it as an explicit choice, setlist 1 too.
 
 
 ## The setlist on Home [verified offline: tests/test_setlists.py; seen on the unit, RAM run, 2026-12-08]

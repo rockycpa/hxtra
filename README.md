@@ -254,12 +254,13 @@ Sends a MIDI message out of MIDI Out and USB when the block turns on or off (a f
 
 ### <img src="docs/assets/icons/setlists.svg" width="28" height="28" align="top" alt=""> Setlists
 
-*Home screen: press the Upper Knob*
+*Global Settings › Setlists, then on the Home screen press the Upper Knob*
 
 - Eight setlists of 126 presets (1A–42C each) instead of one. Press the Upper Knob on the Home screen for the eight setlists by name; turn to pick one and press to open its presets. ACTION renames the highlighted setlist (16 characters).
 - On the Save screen, pressing the Upper Knob steps through setlists 1–8, so a preset can be saved into any of them.
-- The footswitches, preset scrolling and Program Change stay inside the current setlist. MIDI CC 32 (0–7) picks setlist 1–8 and keeps the preset slot.
-- HX Edit shows the HX Stomp's current setlist. A box on the setup page, off unless you tick it.
+- The footswitches, preset scrolling and Program Change stay inside the current setlist. MIDI CC 32 (0–7) picks setlist 1–8 for the next Program Change.
+- HX Edit shows the HX Stomp's current setlist.
+- Off by default: turn on Global Settings › Setlists. Off, the HX Stomp has its one stock setlist.
 
 ### <img src="docs/assets/icons/fx-gate.svg" width="28" height="28" align="top" alt=""> FX Loop Noise Gate
 

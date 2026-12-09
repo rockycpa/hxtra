@@ -1,21 +1,26 @@
 """Setlists: eight setlists of 126 presets instead of one (src/m4/setlists.s). The Upper Knob's press on Home opens a list of the
 eight setlists by name: turn to pick one, press to open its presets (the stock preset list, which the next press closes), ACTION
 to rename it. The Save screen's Upper Knob press picks the setlist a preset is saved into (copying it there). The footswitches, the preset scroll and MIDI Program Change stay in the current setlist, as the stock does with its
-one; HX Edit's preset load and MIDI CC 32 (0..7: setlist 1..8, the preset number kept) choose one too. The unit keeps the current
-setlist over a power cycle (a setting with no menu page). At boot, setlists 2..8 that the unit has no file for are created with
-126 empty presets, as the stock creates setlist 1. Setlist 1's name is the stock one (HX Edit shows it); 2..8 are kept in Globals
-file 6, which no stock code uses. Home shows the current setlist as "S1".."S8" at the left of the preset number's line."""
+one; HX Edit's preset load chooses one too, and MIDI CC 32 (0..7: setlist 1..8) the one the next Program Change loads from. The
+unit keeps the current setlist over a power cycle (a setting on no menu page). The first explicit load after Setlists turns On
+(at boot, or in the menu) creates setlists 2..8 that the unit has no file for, with 126 empty presets, as the stock creates
+setlist 1. Setlist 1's name is the stock one (HX Edit shows it); 2..8 are kept in Globals file 6, which no stock code uses. Home
+shows the current setlist as "S1".."S8" at the left of the preset number's line. Global Settings > Setlists (0xf9), Off by
+default: Off, the unit has one setlist as stock (the count 1, setlist 1 loaded, no list, tag or Save-screen choice, CC 32
+ignored), and creates nothing. In every web page build; HX Stomp only (STOMP_ONLY: an HX Stomp XL build leaves it out)."""
 import usb_commands
 from features import Setting
 
 FLAG = 'HX_SETLISTS'
-WEB = 'opt-in'
 TITLE = 'Setlists'
-MENU = False
-SETTINGS = (Setting('current', b'Setlist', tuple(f'Setlist {n}'.encode() for n in range(1, 9))),)
+STOMP_ONLY = True
+SETTINGS = (     # a label's last line shows on top
+    Setting('enabled', b'Setlists', (b'Off', b'On')),
+    Setting('current', b'Setlist', tuple(f'Setlist {n}'.encode() for n in range(1, 9)), shown=False),
+)
 
-# The setlist count (movs r0, #1; bx lr), read by the librarian and the setlist code: 8, the setlist store's file slots.
-COUNT, COUNT_STOCK, COUNT_NEW = 0x28df11a8, bytes.fromhex('0120 7047'), bytes.fromhex('0820')
+# The setlist count (movs r0, #1; bx lr), read by the librarian and the setlist code: 8 while On, the setlist store's file slots.
+COUNT, COUNT_STOCK = 0x28df11a8, bytes.fromhex('0120 7047')
 # The count of 1 inlined as min(s, 0) (and.w rD, rN, rN, asr #31) where a setlist indexes its directory, file or current preset:
 # ssat rD, #4, rN keeps 0..7. The two at 0x28df11b2 and 0x28df11d4 stay, as they index the one setlist-name record.
 CLAMPS = (
@@ -34,10 +39,16 @@ CLAMPS = (
 # The end of the setlist init (b.w to its tail): where the missing setlists are created, under the directory cache's lock.
 INIT_END, INIT_TAIL = 0x28df1f7c, 0x28df0a18
 # The preset load (setlist, preset): every footswitch, scroll, Program Change and pending-load caller passes setlist 0, the stock's
-# only one; push {r4-r6,lr}; sub sp,#0x18. HX Edit's command 0x14 calls it at HX_EDIT_LOAD with the setlist it was sent.
-LOAD, LOAD_STOCK, HX_EDIT_LOAD = 0x28df02fc, bytes.fromhex('70b5 86b0'), 0x28e1b308
+# only one; push {r4-r6,lr}; sub sp,#0x18. HX Edit's command 0x14 calls it at 0x28e1b308 with the setlist it was sent, [sp, #0x20],
+# after its reply at HX_EDIT_REPLY, which marks it explicit (More Blocks owns the load's call).
+LOAD, LOAD_STOCK = 0x28df02fc, bytes.fromhex('70b5 86b0')
+HX_EDIT_REPLY, REPLY = 0x28e1b300, 0x28e15e6c
 # The MIDI CC handler's call (cc, value): CC 32 goes to the stock default, which ignores it.
 CC_CALL, CC_HANDLER = 0x28d9b926, 0x28d9b120
+# The Program Change handler: its test of the preset it asks for against the current one (0, preset), then its write of the
+# pending load (setlist 0, preset) ended by its CRIT_OUT call: a CC 32 before it sets the setlist of both.
+PC_SAME_CALL, SAME_PRESET = 0x28d9b0dc, 0x28df0244
+PC_PEND_CALL, CRIT_OUT = 0x28d9b0fa, 0x28e249a8
 LED_TICK_CALL, LED_SLEEP = 0x28db7f44, 0x28e24c58                    # the LED task's 1 ms sleep: the setting's poll
 NEW_PRESET, NEW_PRESET_TEXT = 0x28e3a8a4, b'New Preset\0'           # an empty preset's name
 
@@ -75,8 +86,7 @@ TOP_PAINT_LIT, TOP_PAINT = 0x28d96d90, 0x28dca359                     # the top 
 
 
 def apply(p):
-    p.expect(COUNT, COUNT_STOCK, 'the setlist count')
-    p.put(COUNT, COUNT_NEW, 'the setlist count')
+    count = p.own_entry(COUNT, COUNT_STOCK, 'the setlist count')
     for va, stock, new in CLAMPS:
         p.expect(va, bytes.fromhex(stock), 'a setlist clamp')
         p.put(va, bytes.fromhex(new), 'a setlist clamp')
@@ -95,7 +105,10 @@ def apply(p):
         f'.equ {name}_STOCK, {h.stock | 1:#x}\n' for name, h in hooks.items())
     m = p.module('src/m4/setlists.s', inc={'load.inc': inc, 'usb.inc': usb_commands.inc('setlists')})
     hook.to(m['sl_load'])
-    p.own_call(HX_EDIT_LOAD, LOAD, "HX Edit's preset load", m['sl_explicit'])
+    count.to(m['sl_count'])
+    p.own_call(HX_EDIT_REPLY, REPLY, "HX Edit's preset select reply", m['sl_hx_edit'])
+    p.own_call(PC_SAME_CALL, SAME_PRESET, "Program Change's current-preset test", m['sl_pc_same'])
+    p.own_call(PC_PEND_CALL, CRIT_OUT, "Program Change's pending load", m['sl_pc'])
     p.own_call(INIT_END, INIT_TAIL, 'the end of the setlist init', m['sl_boot'])
     p.chain_bl(CC_CALL, CC_HANDLER, before=m['sl_cc'])
     p.chain_bl(LED_TICK_CALL, LED_SLEEP, after=m['sl_tick'])

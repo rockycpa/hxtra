@@ -1,7 +1,8 @@
 @ setlists.s - eight setlists (tools/features/setlists.py). The preset load takes setlist 0 from every caller of the stock's one
-@ setlist as "the current setlist", and setlist | EXPLICIT as that setlist; HX Edit's load and CC 32 choose one explicitly, and the
-@ LED tick then stores it in the Setlist setting. The tick also follows the setting: a new value (and the saved one, at boot) queues a
-@ load of the current preset number in that setlist, through the pending load MIDI Program Change uses.
+@ setlist as "the current setlist", and setlist | EXPLICIT as that setlist; HX Edit's load and a Program Change after CC 32 choose
+@ one explicitly, and the LED tick then stores it in the Setlist setting. The tick also follows the setting: a new value (and the
+@ saved one, at boot) queues a load of the current preset number in that setlist, through the pending load MIDI Program Change uses.
+@ Global Settings > Setlists (Off by default), which the tick copies into sl_data: Off, every hook does as the stock (one setlist).
 @ The Upper Knob's press on Home opens the preset list as a list of the eight setlists by name (sl_open): a turn moves, a press opens
 @ that setlist's presets (loading its first preset), ACTION renames it in the stock Save screen (a fifth mode, 4). Setlist 1's name is
 @ the stock one; 2..8 are kept in Globals file 6. The stock UI's calls that pass setlist 0 for "the one setlist" (preset names, the
@@ -71,6 +72,9 @@
 .equ USB_NO_PARAMS, 0x28e19205      @ () -> 0: the commands' second step, unused
 .equ USB_REPLY, 0x28e15b31          @ (stream, seq, status, result, [sp] its bytes): a whole reply
 .equ USB_BAD, -3                    @ a request the editor service answers with its error reply
+.equ REPLY, 0x28e15e6d              @ command 0x14's reply
+.equ SAME_PRESET, 0x28df0245        @ (setlist, preset) -> 1 when that is the current preset
+.equ CRIT_OUT_FN, 0x28e249a9        @ CRIT_OUT, for a tail call
 .equ PNUM, 0x2812ab10               @ the top view's (0x2812aae0) preset number: a text widget, centred on x 160, its top at y 237
 .equ FILL, 0x100017e9               @ (fb, x, y, w; h, colour, anchor): anchor 0 puts x, y at the bottom left
 .equ DRAW_TEXT, 0x28db7aa5          @ (fb, text, length, x; y, font, colour, anchor, mode): mode 1 draws only the glyphs' pixels
@@ -97,13 +101,30 @@
 77:
 .endm
 
+.macro EN rd                        @ rd = 1 while Setlists is On (the tick's copy of the setting), 0 and Z set while Off
+    adr.w \rd, sl_data
+    ldr \rd, [\rd, #0xc]
+    cmp \rd, #0
+.endm
+
 .macro CALL fn
     ldr ip, =\fn
     blx ip
 .endm
 
 .thumb_func
-sl_boot:                            @ the end of the setlist init: setlists 2..8 without a file get 126 empty presets
+sl_boot:                            @ the end of the setlist init: the names of setlists 2..8 (creating them waits for an On load)
+    push {r4, lr}
+    ldr r0, =CACHE_LOCK
+    CALL MUTEX_LOCK
+    bl sl_read_names
+    ldr r0, =CACHE_LOCK
+    CALL MUTEX_UNLOCK
+    pop {r4, lr}
+    ldr ip, =INIT_TAIL
+    bx ip
+
+sl_create:                          @ setlists 2..8 without a file get 126 empty presets, under the directory cache's lock
     push {r4-r8, lr}
     sub sp, #0x18
     ldr r0, =CACHE_LOCK
@@ -151,13 +172,13 @@ sl_boot:                            @ the end of the setlist init: setlists 2..8
     ldr r0, =CACHE_ID
     movs r1, #0x7e
     str r1, [r0]
-    bl sl_read_names
+    adr.w r0, sl_data
+    movs r1, #1
+    str r1, [r0, #0x10]             @ made
     ldr r0, =CACHE_LOCK
     CALL MUTEX_UNLOCK
     add sp, #0x18
-    pop.w {r4-r8, lr}
-    ldr ip, =INIT_TAIL
-    bx ip
+    pop.w {r4-r8, pc}
 
 sl_read_names:                      @ the names of setlists 2..8 from their Globals file, when there is one
     push {r4, lr}
@@ -196,7 +217,17 @@ sl_read_names:                      @ the names of setlists 2..8 from their Glob
     pop {r4, pc}
 
 .thumb_func
+sl_count:                           @ the setlist count: 8 while Setlists is On, else the stock's 1
+    EN r0
+    ite ne
+    movne r0, #SETLISTS
+    moveq r0, #1
+    bx lr
+
+.thumb_func
 sl_load:                            @ the preset load (r0 setlist, r1 preset): 0 is the current setlist, setlist | EXPLICIT that one
+    EN r2
+    beq 3f                          @ Off: setlist 1, as the stock's min(setlist, 0)
     cbz r0, 1f
     tst r0, #EXPLICIT
     beq 2f
@@ -206,24 +237,69 @@ sl_load:                            @ the preset load (r0 setlist, r1 preset): 0
     ldr r0, [r0]
 2:  ldr ip, =STOCK_LOAD
     bx ip
+3:  movs r0, #0
+    b 2b
 
 .thumb_func
-sl_explicit:                        @ a load of setlist r0 chosen by HX Edit, CC 32 or the setlist list: the tick stores it
-    adr.w r2, sl_data
+sl_explicit:                        @ a load of setlist r0 chosen by HX Edit, a CC 32 and Program Change, the list or a save: the tick
+    adr.w r2, sl_data               @ stores it; the first while On creates the missing setlists
     adds r3, r0, #1
     str r3, [r2, #8]
-    ldr ip, =STOCK_LOAD
+    ldr r3, [r2, #0xc]
+    cbz r3, 1f
+    ldr r3, [r2, #0x10]
+    cbnz r3, 1f
+    push {r0, r1, r2, lr}
+    bl sl_create
+    pop {r0, r1, r2, lr}
+1:  ldr ip, =STOCK_LOAD
     bx ip
 
 .thumb_func
-sl_cc:                              @ before the CC handler (r0 CC, r1 value): CC 32's 0..7 queue that setlist's current preset
+sl_hx_edit:                         @ for command 0x14's reply (its r0..r3 and [sp]) before its load of [sp, #0x20], [sp, #0x24]:
+    ldr ip, [sp, #0x20]             @ the setlist HX Edit sent is explicit, setlist 1 too
+    orr ip, ip, #EXPLICIT
+    str ip, [sp, #0x20]
+    ldr ip, =REPLY
+    bx ip
+
+.thumb_func
+sl_cc:                              @ before the CC handler (r0 CC, r1 value): CC 32's 0..7 choose the setlist of the next Program Change
     cmp r0, #32
     bne 1f
     cmp r1, #SETLISTS
     bhs 1f
-    orr r0, r1, #EXPLICIT
-    b sl_queue
+    EN r2
+    beq 1f
+    adr.w r2, sl_data
+    adds r3, r1, #1
+    str r3, [r2, #0x14]
 1:  bx lr
+
+.thumb_func
+sl_pc_same:                         @ for the Program Change's test (0, preset) of the current preset: in CC 32's setlist, if one is due
+    adr.w r3, sl_data
+    ldr r0, [r3, #0x14]
+    subs r0, #1
+    bpl 1f
+    ldr r0, =CUR
+    ldr r0, [r0]
+1:  ldr ip, =SAME_PRESET
+    bx ip
+
+.thumb_func
+sl_pc:                              @ for the Program Change's CRIT_OUT (r0 kept for it) after it wrote the pending load (0, preset):
+    adr.w r3, sl_data               @ CC 32's setlist, explicit, if one is due
+    ldr r1, [r3, #0x14]
+    cbz r1, 1f
+    movs r2, #0
+    str r2, [r3, #0x14]
+    subs r1, #1
+    orr r1, r1, #EXPLICIT
+    ldr r2, =PEND_SET
+    str r1, [r2]
+1:  ldr ip, =CRIT_OUT_FN
+    bx ip
 
 sl_queue:                           @ r0 setlist | EXPLICIT -> r0 0 when the load of its current preset number is queued
     push {r4, lr}
@@ -274,7 +350,44 @@ sl_tick:                            @ after the LED task's 1 ms sleep
 sl_poll:
     push {r4, r5, r6, lr}
     adr.w r4, sl_data
-    ldr r0, [r4, #8]                @ an explicit choice + 1
+    movs r0, #SETTING_SETLISTS_ENABLED
+    movs r1, #SETTING_SETLISTS_ENABLED_MAX
+    movs r2, #SETTING_SETLISTS_ENABLED_DEFAULT
+    bl hxtra_setting_get
+    ldr r1, [r4, #0xc]
+    cmp r0, r1
+    beq 5f
+    mov r6, r0
+    str r6, [r4, #0xc]              @ before the queue: the load it queues sees the new state
+    cbnz r6, 4f
+    movs r0, #0                     @ turned Off: back to setlist 1 at the current preset number, if elsewhere
+    str r0, [r4, #0x14]
+    ldr r0, =CUR
+    ldr r0, [r0]
+    cbz r0, 9f
+    movs r0, #EXPLICIT
+    bl sl_queue
+    cbz r0, 9f
+    movs r0, #1                     @ not now: the next poll tries again
+    str r0, [r4, #0xc]
+    b 9f
+4:  movs r0, #SETTING_SETLISTS_CURRENT  @ turned On (or On at boot): the setting's setlist loads, which creates any missing
+    movs r1, #SETTING_SETLISTS_CURRENT_MAX
+    movs r2, #SETTING_SETLISTS_CURRENT_DEFAULT
+    bl hxtra_setting_get
+    mov r5, r0
+    orr r0, r5, #EXPLICIT
+    bl sl_queue
+    cbnz r0, 6f
+    str r5, [r4, #4]
+    b 9f
+6:  movs r0, #0
+    str r0, [r4, #0xc]
+    b 9f
+5:  cbnz r0, 7f
+    str r0, [r4, #8]                @ Off: nothing to store
+    b 9f
+7:  ldr r0, [r4, #8]                @ an explicit choice + 1
     cbz r0, 1f
     movs r1, #0
     str r1, [r4, #8]
@@ -341,6 +454,8 @@ sl_name:                            @ r0 setlist -> r0 its name ("Setlist N" whe
 
 .thumb_func
 sl_open:                            @ for the Home view's request for the preset list (r0 its view): it opens as the setlist list
+    EN r2
+    beq 9f                          @ Off: the stock preset list
     adr.w r2, sl_ui
     movs r3, #1
     strb r3, [r2]                   @ the mode
@@ -356,7 +471,7 @@ sl_open:                            @ for the Home view's request for the preset
     it gt
     movgt r3, #SETLISTS - 4
     strb r3, [r2, #2]               @ the top row's setlist
-    ldr ip, =SET_VIEW
+9:  ldr ip, =SET_VIEW
     bx ip
 
 .thumb_func
@@ -773,6 +888,8 @@ sl_load_exact:                      @ for the save's load of the preset it saved
 
 .thumb_func
 sl_dname:                           @ for the Save screen's text of the name at its location (text): "S2 " before it
+    EN r1
+    beq 9f
     push {r4, lr}
     mov r1, r0
     adr.w r4, sl_locbuf
@@ -790,7 +907,7 @@ sl_dname:                           @ for the Save screen's text of the name at 
     strb r0, [r4, #23]
     mov r0, r4
     pop.w {r4, lr}
-    ldr ip, =NAME_SET
+9:  ldr ip, =NAME_SET
     bx ip
 
 .thumb_func
@@ -806,6 +923,8 @@ sl_save_key:                        @ the Save screen's key listener (r0 event, 
     ldr r2, [r1]
     ldrb r2, [r2, #0x24]
     cbnz r2, 9f
+    EN r2
+    beq 9f
     push {r4, lr}
     mov r4, r1
     DEST r0
@@ -992,7 +1111,10 @@ sl_top:                             @ after the top view's paint (r0 framebuffer
     adr.w r7, sl_tag
     CALL WLOCK
     ldr r5, =PNUM
-    ldrb r6, [r5, #0x2a]            @ the number visible: the tag shown
+    ldrb r6, [r5, #0x2a]            @ the number visible: the tag shown, while On
+    EN r0
+    it eq
+    moveq r6, #0
     ldr r0, [r7]
     orrs r0, r6
     beq 3f                          @ neither shown nor to erase
@@ -1045,6 +1167,9 @@ sl_data:
     .word 0                         @ ms since the LED task started, held at SL_WAIT .. SL_WAIT + SL_EVERY
     .word 0xff                      @ the setting value last followed (0xff: none yet, so the saved one is followed at boot)
     .word 0                         @ an explicit choice + 1, for the tick to store
+    .word 0                         @ 1 while Setlists is On: the tick's copy of the setting
+    .word 0                         @ 1 once setlists 2..8 are made (sl_create), this boot
+    .word 0                         @ CC 32's setlist + 1, for the next Program Change
 .balign 4
 sl_ui:
     .byte 0                         @ 1 while the preset list is the setlist list
