@@ -4,7 +4,7 @@ to rename it. The Save screen's Upper Knob press picks the setlist a preset is s
 one; HX Edit's preset load and MIDI CC 32 (0..7: setlist 1..8, the preset number kept) choose one too. The unit keeps the current
 setlist over a power cycle (a setting with no menu page). At boot, setlists 2..8 that the unit has no file for are created with
 126 empty presets, as the stock creates setlist 1. Setlist 1's name is the stock one (HX Edit shows it); 2..8 are kept in Globals
-file 6, which no stock code uses."""
+file 6, which no stock code uses. Home shows the current setlist as "S1".."S8" at the left of the preset number's line."""
 import usb_commands
 from features import Setting
 
@@ -71,6 +71,7 @@ REGISTER_ALL_CALL, REGISTER_ALL = 0x28d96adc, 0x28e1661c       # the boot's call
 CMD = usb_commands.by_feature()['setlists']
 # The Save screen's OK: cmp r3, #3; bhi (no stock mode above 3), then the modes' table; mode 4 renames a setlist.
 SAVE_OK, SAVE_OK_STOCK = 0x28dcae7a, bytes.fromhex('032bb6d8')
+TOP_PAINT_LIT, TOP_PAINT = 0x28d96d90, 0x28dca359                     # the top view's paint: the setlist tag left of the preset number
 
 
 def apply(p):
@@ -115,3 +116,4 @@ def apply(p):
         hooks[name].to(m[sym])
     save_ok.to(m['sl_save_ok'])
     p.chain_bl(REGISTER_ALL_CALL, REGISTER_ALL, after=m['sl_usb_register'])
+    p.chain_ptr(TOP_PAINT_LIT, TOP_PAINT, after=m['sl_top'])

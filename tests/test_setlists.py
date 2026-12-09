@@ -523,3 +523,45 @@ def test_usb_bad_requests_get_the_error_reply(m4emu):
         r0, rep = usb(s, params)
         assert r0 == -3 and rep is None, params
     assert s.m.calls(WRITE_DIR) == [] and s.m.calls(RENAME_STOCK) == []
+
+
+# ---- the setlist tag left of the preset number (sl_top, after the top view's paint)
+PNUM, FILL, DRAW_TEXT, FB = 0x2812ab10, 0x100017e8, 0x28db7aa4, 0x28850000
+
+
+def top(s, width, visible=1, top_y=237, height=35):
+    m = s.m
+    m.write(PNUM + 0x2a, bytes([visible]))
+    m.u32(PNUM + 0xc, top_y)
+    m.u32(PNUM + 0x10, width)
+    m.u32(PNUM + 0x14, height)
+    if not hasattr(s, 'drawn'):
+        s.drawn = []
+        m.stub(FILL, lambda m: s.drawn.append(('fill', m.reg('r1'), m.reg('r2'), m.reg('r3'), *m.stack_args(3))))
+        m.stub(DRAW_TEXT, lambda m: s.drawn.append(('text', cstr(m, m.reg('r1')), m.reg('r2'), m.reg('r3'), *m.stack_args(5))))
+    del s.drawn[:]
+    m.call(s.at('sl_top'), FB, 0x2812aae0)
+    assert all(c[0] == FB for at, c in m.log if at in (FILL, DRAW_TEXT))
+    return list(s.drawn)
+
+
+def test_tag_shows_the_setlist_at_the_left_level_with_the_preset_number(m4emu):
+    s = Setlists(m4emu, current=3)
+    # at x 8 whatever the number's width; ink level: the tag's cell bottom 5 rows below the number's, 237 - 35
+    assert top(s, 60) == [('fill', 8, 197, 46, 30, 0, 0), ('text', b'S4', 2, 8, 197, 2, 0xffffff, 0, 1)]
+    assert top(s, 80) == [('fill', 8, 197, 46, 30, 0, 0), ('text', b'S4', 2, 8, 197, 2, 0xffffff, 0, 1)]
+
+
+def test_tag_follows_the_current_setlist(m4emu):
+    s = Setlists(m4emu, current=7)
+    assert top(s, 60)[-1][1] == b'S8'
+    s.m.u32(CUR, 0)
+    assert top(s, 60)[-1][1] == b'S1'
+
+
+def test_no_tag_while_the_number_is_hidden(m4emu):
+    s = Setlists(m4emu, current=1)
+    top(s, 60)
+    assert top(s, 60, visible=0) == [('fill', 8, 197, 46, 30, 0, 0)]
+    assert top(s, 60, visible=0) == []
+    assert top(s, 60)[-1][1] == b'S2'

@@ -17,6 +17,22 @@ Eight setlists of 126 presets instead of one. Status tags as in [conventions.md]
 - **At boot**, any of setlists 2–8 that has no file is created with 126 "New Preset"s.
 - **Remembering the current setlist** across power cycles uses virtual setting `0xf5` (`setlists.current`, container 114 bits 4..7). This needs an install to verify.
 
+
+## The setlist on Home [verified offline: tests/test_setlists.py; seen on the unit, RAM run, 2026-12-08]
+
+- Home shows the current setlist as `S1`–`S8` just left of the preset number, e.g. `S4 11A`. It's always shown, including `S1`.
+- `sl_top` runs after the top view's paint (`chain_ptr` on the literal `0x28d96d90`, paint `0x28dca359`, shared with [more snapshots](more-snapshots.md)'s camera digits). It draws straight into the framebuffer, as that feature does. The next paint's GPDMA copy keeps those pixels, so the tag is redrawn after every top-view paint.
+- **Placement:**
+  - The preset number is the text widget at `0x2812ab10` (top view `0x2812aae0` + 0x30): hx35_boldFont, white, anchor 7 at (160, 237).
+  - The tag is hx28_boldFont, white, anchor 0 (left, bottom), at x 8 whatever the number's width.
+  - Its cell bottom is 5 rows below the number's (`237 - height - 5`), because hx28_boldFont inks rows 5–25 of its cell and hx35_boldFont from row 0. That keeps the bottoms of the characters level.
+  - The snapshot camera at the right is untouched.
+- **Erasing:**
+  - Each paint fills the tag's 46×30 box black before drawing the text, with glyph pixels only (mode 1).
+  - While the number is hidden there is no tag, and the last one is erased.
+- **Known conflict:** with [BPM Display](bpm.md)'s dot at Left (x 70–99), the tag can cover part of the dot.
+- **Offline preview:** rendered from the stock firmware's own glyphs and camera icons by a script outside this tree.
+
 ## Names
 
 - Setlist 1's name is the stock SetlistDirectory record at `0x2822a2ec`. Stock HX Edit shows it.

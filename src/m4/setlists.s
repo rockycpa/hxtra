@@ -71,6 +71,14 @@
 .equ USB_NO_PARAMS, 0x28e19205      @ () -> 0: the commands' second step, unused
 .equ USB_REPLY, 0x28e15b31          @ (stream, seq, status, result, [sp] its bytes): a whole reply
 .equ USB_BAD, -3                    @ a request the editor service answers with its error reply
+.equ PNUM, 0x2812ab10               @ the top view's (0x2812aae0) preset number: a text widget, centred on x 160, its top at y 237
+.equ FILL, 0x100017e9               @ (fb, x, y, w; h, colour, anchor): anchor 0 puts x, y at the bottom left
+.equ DRAW_TEXT, 0x28db7aa5          @ (fb, text, length, x; y, font, colour, anchor, mode): mode 1 draws only the glyphs' pixels
+.equ TAG_FONT, 2                    @ hx28_boldFont
+.equ TAG_X, 8                       @ the tag's left edge, near the screen's left
+.equ TAG_W, 46                      @ the box the tag is erased in: "S8" and some
+.equ TAG_H, 30
+.equ TAG_INK, 5                     @ hx28_boldFont's digits and S ink rows 5..25 of its cell, hx35_boldFont's from row 0: ink level
 .equ PL_PANEL, 0xd                  @ the preset list's panel
 .equ SETLISTS, 8
 .equ PRESETS, 126
@@ -976,6 +984,59 @@ sl_names_pack:                      @ -> r0 the bytes of sl_usbbuf: a MessagePac
     add sp, #4
     pop {r4-r7, pc}
 
+.thumb_func
+sl_top:                             @ after the top view's paint (r0 framebuffer): "S<n>" at the screen's left, level with the preset number
+    push {r4-r7, lr}                @ drawn into the framebuffer, which the next paint's copy keeps, so redrawn after every paint
+    sub sp, #20
+    mov r4, r0
+    adr.w r7, sl_tag
+    CALL WLOCK
+    ldr r5, =PNUM
+    ldrb r6, [r5, #0x2a]            @ the number visible: the tag shown
+    ldr r0, [r7]
+    orrs r0, r6
+    beq 3f                          @ neither shown nor to erase
+    ldr r2, [r5, #0xc]              @ the number's bottom: its top less its height, less the tag font's blank rows
+    ldr r0, [r5, #0x14]
+    subs r2, r2, r0
+    subs r2, #TAG_INK
+    cbnz r6, 1f
+    ldr r2, [r7, #4]                @ hidden: erase where it was
+1:  str r2, [r7, #4]
+    str r6, [r7]
+    movs r0, #TAG_H
+    str r0, [sp]
+    movs r0, #0
+    str r0, [sp, #4]
+    str r0, [sp, #8]
+    movs r1, #TAG_X
+    movs r3, #TAG_W
+    mov r0, r4
+    CALL FILL
+    cbz r6, 3f
+    ldr r0, =CUR
+    ldr r0, [r0]
+    adds r0, #'1'
+    strb r0, [r7, #9]
+    ldr r0, [r7, #4]
+    str r0, [sp]
+    movs r0, #TAG_FONT
+    str r0, [sp, #4]
+    mvn r0, #0xff000000
+    str r0, [sp, #8]
+    movs r0, #0                     @ anchor 0: x the left edge, y the bottom
+    str r0, [sp, #12]
+    movs r0, #1
+    str r0, [sp, #16]
+    movs r3, #TAG_X
+    movs r2, #2
+    add.w r1, r7, #8
+    mov r0, r4
+    CALL DRAW_TEXT
+3:  CALL WUNLOCK
+    add sp, #20
+    pop {r4-r7, pc}
+
 HXTRA_SETTING_GET
 HXTRA_SETTING_SET
 .ltorg
@@ -1014,6 +1075,11 @@ sl_hint:
 .balign 4
 sl_title:
     .asciz "Rename Setlist"
+.balign 4
+sl_tag:                             @ the setlist tag at the screen's left: 1 while shown, its bottom, its text
+    .word 0, 0
+    .ascii "S1"
+    .byte 0, 0
 .balign 4
 sl_dest:
     .word 0                         @ the Save screen's setlist + 1; 0: the current one
