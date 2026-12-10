@@ -2,9 +2,9 @@
 eight setlists by name: turn to pick one, press to open its presets (the stock preset list, which the next press closes), ACTION
 to rename it. The Save screen's Upper Knob press picks the setlist a preset is saved into (copying it there). The footswitches, the preset scroll and MIDI Program Change stay in the current setlist, as the stock does with its
 one; HX Edit's preset load chooses one too, and MIDI CC 32 (0..7: setlist 1..8) the one the next Program Change loads from. The
-unit keeps the current setlist over a power cycle (a setting on no menu page). The first explicit load after Setlists turns On
-(at boot, or in the menu) creates setlists 2..8 that the unit has no file for, with 126 empty presets, as the stock creates
-setlist 1. Setlist 1's name is the stock one (HX Edit shows it); 2..8 are kept in Globals file 6, which no stock code uses. Home
+unit keeps the current setlist over a power cycle (a setting on no menu page). While Setlists is On (from boot, or once turned On in the
+menu) the UI task's tick creates setlists 2..8 that the unit has no file for, with 126 empty presets, as the stock creates
+setlist 1, once a boot and with no preset load; turning it On loads a preset only when the saved setlist is not the current one. Setlist 1's name is the stock one (HX Edit shows it); 2..8 are kept in Globals file 6, which no stock code uses. Home
 shows the current setlist as "S1".."S8" at the left of the preset number's line. Global Settings > Setlists (0xf9), Off by
 default: Off, the unit has one setlist as stock (the count 1, setlist 1 loaded, no list, tag or Save-screen choice, CC 32
 ignored), and creates nothing. In every web page build; HX Stomp only (STOMP_ONLY: an HX Stomp XL build leaves it out)."""
@@ -49,6 +49,8 @@ CC_CALL, CC_HANDLER = 0x28d9b926, 0x28d9b120
 # pending load (setlist 0, preset) ended by its CRIT_OUT call: a CC 32 before it sets the setlist of both.
 PC_SAME_CALL, SAME_PRESET = 0x28d9b0dc, 0x28df0244
 PC_PEND_CALL, CRIT_OUT = 0x28d9b0fa, 0x28e249a8
+# Every UI event to its listeners (event): the UI task's 100 Hz tick (class 3) creates setlists 2..8 while On; push {r3-r7,lr}; mov r4,r0
+POST, POST_STOCK = 0x28db8830, bytes.fromhex('f8b5 0446')
 LED_TICK_CALL, LED_SLEEP = 0x28db7f44, 0x28e24c58                    # the LED task's 1 ms sleep: the setting's poll
 NEW_PRESET, NEW_PRESET_TEXT = 0x28e3a8a4, b'New Preset\0'           # an empty preset's name
 
@@ -111,6 +113,7 @@ def apply(p):
     p.own_call(PC_PEND_CALL, CRIT_OUT, "Program Change's pending load", m['sl_pc'])
     p.own_call(INIT_END, INIT_TAIL, 'the end of the setlist init', m['sl_boot'])
     p.chain_bl(CC_CALL, CC_HANDLER, before=m['sl_cc'])
+    p.chain_entry(POST, POST_STOCK, before=m['sl_post'])
     p.chain_bl(LED_TICK_CALL, LED_SLEEP, after=m['sl_tick'])
     for site in NAME_CALLS:
         p.own_call(site, NAME_GET, 'a preset name of the current setlist', m['sl_name_cur'])

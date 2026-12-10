@@ -8,7 +8,7 @@ Eight setlists of 126 presets instead of one. Status tags as in [conventions.md]
 - **Global Settings > Setlists** (`setlists.enabled`, virtual `0xf9`, container 114 bits 8..9), Off by default. The LED tick's poll copies it into `sl_data` every 50 ms; every hook reads that copy.
 - **Off** behaves as the stock: the setlist count (`0x28df11a8`, owned) is 1, every load is of setlist 1 (`min(setlist, 0)`, as the stock), Home's press opens the stock preset list, the Save screen has no setlist choice or `S1` prefix, Home has no tag, CC 32 is ignored, and nothing is created.
 - **Turning it Off** loads setlist 1 at the current preset number when the unit was elsewhere. The Setlist setting keeps its value, so turning it On again goes back there.
-- **Turning it On** (in the menu, or On at boot) queues an explicit load of the Setlist setting's setlist at the current preset number, even setlist 1. The first explicit load while On (`sl_explicit`) creates any of setlists 2–8 that has no file (`sl_create`), once a boot, under the directory cache's lock. Nothing is created at boot itself.
+- **Turning it On** (in the menu, or On at boot) follows the Setlist setting as at boot: it loads a preset only when the saved setlist is not the current one, so unsaved edits stay. While On, the UI task's 100 Hz tick (`sl_post`, a `chain_entry` before the event post `0x28db8830`, class-3 events) creates any of setlists 2–8 that has no file (`sl_create`), once a boot, under the directory cache's lock and on the UI task's stack (the LED task's is too small for file writes). An explicit load before that tick creates them first. Nothing is created at boot itself.
 - The current setlist (`setlists.current`) is now virtual `0xf8` (container 114 bits 4..7; `0xf5` is More Blocks'). It is a `Setting(shown=False)`: kept, with its ID and limits, on no menu page.
 
 ## On the unit [verified on unit, RAM runs, 2026-12-08]
@@ -23,7 +23,7 @@ Eight setlists of 126 presets instead of one. Status tags as in [conventions.md]
 - **Saving into any setlist:** on the Save screen (mode 0), pressing the Upper Knob steps through setlists 1–8. The setlist is shown in front of the destination preset's name ("1A  S3 New Preset"), and turning the knob still picks the slot.
   - After saving, the unit is on the copy, the same as when stock saves to a different slot.
   - Checked over USB: a copy from setlist 1 into setlist 3 landed in setlist 3, and setlists 1 and 2 were unchanged.
-- **Creating setlists:** any of setlists 2–8 that has no file is created with 126 "New Preset"s (at boot in these runs; now at the first load after Setlists turns On, see above).
+- **Creating setlists:** any of setlists 2–8 that has no file is created with 126 "New Preset"s (at boot in these runs; now from the UI task's tick while Setlists is On, see above).
 - **Remembering the current setlist** across power cycles uses `setlists.current` (now `0xf8`). This needs an install to verify.
 
 ## MIDI and HX Edit [verified offline: tests/test_setlists.py; not yet on the unit]

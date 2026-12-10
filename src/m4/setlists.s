@@ -242,7 +242,7 @@ sl_load:                            @ the preset load (r0 setlist, r1 preset): 0
 
 .thumb_func
 sl_explicit:                        @ a load of setlist r0 chosen by HX Edit, a CC 32 and Program Change, the list or a save: the tick
-    adr.w r2, sl_data               @ stores it; the first while On creates the missing setlists
+    adr.w r2, sl_data               @ stores it; one before sl_post's creates the missing setlists first
     adds r3, r0, #1
     str r3, [r2, #8]
     ldr r3, [r2, #0xc]
@@ -371,19 +371,9 @@ sl_poll:
     movs r0, #1                     @ not now: the next poll tries again
     str r0, [r4, #0xc]
     b 9f
-4:  movs r0, #SETTING_SETLISTS_CURRENT  @ turned On (or On at boot): the setting's setlist loads, which creates any missing
-    movs r1, #SETTING_SETLISTS_CURRENT_MAX
-    movs r2, #SETTING_SETLISTS_CURRENT_DEFAULT
-    bl hxtra_setting_get
-    mov r5, r0
-    orr r0, r5, #EXPLICIT
-    bl sl_queue
-    cbnz r0, 6f
-    str r5, [r4, #4]
-    b 9f
-6:  movs r0, #0
-    str r0, [r4, #0xc]
-    b 9f
+4:  movs r0, #0xff                @ turned On (or On at boot): the setting is followed as at boot, so its setlist loads only
+    str r0, [r4, #4]                @ when it is not the current one; the UI task's tick creates any missing setlists (sl_post)
+    b 1f
 5:  cbnz r0, 7f
     str r0, [r4, #8]                @ Off: nothing to store
     b 9f
@@ -414,6 +404,22 @@ sl_poll:
     cbnz r0, 9f                     @ not now: the next poll tries again
 2:  str r5, [r4, #4]
 9:  pop {r4, r5, r6, pc}
+
+.thumb_func
+sl_post:                            @ before the UI task posts an event (r0): its tick (class 3), while On, creates setlists 2..8
+    ldrb r1, [r0]                   @ once a boot, on the UI task's stack, with no preset load
+    cmp r1, #3
+    it ne
+    bxne lr
+    adr.w r1, sl_data
+    ldr r2, [r1, #0xc]
+    cbz r2, 1f
+    ldr r2, [r1, #0x10]
+    cbnz r2, 1f
+    push {r0, lr}
+    bl sl_create
+    pop {r0, pc}
+1:  bx lr
 
 @ ---- the stock UI's setlist 0 is the current setlist ----
 

@@ -292,8 +292,7 @@ def test_turning_on_loads_the_setting_and_off_goes_back_to_setlist_1(m4emu):
     assert s.queued() == (0, 0, 0), 'Off and in setlist 1: nothing'
     s.enabled = 1
     s.m.call(s.at('sl_poll'))
-    assert s.queued() == (0x100, 41, 1) and s.data(3) == 1, 'On: the saved setlist loads even when it is 1, to create the others'
-    s.m.write(PEND_FLAG, b'\0')
+    assert s.queued() == (0, 0, 0) and s.data(3) == 1 and s.data(1) == 0, 'On in setlist 1, saved 1: no reload'
     s.m.u32(CUR, 2)
     s.enabled = 0
     s.m.call(s.at('sl_poll'))
@@ -313,7 +312,33 @@ def test_turning_on_or_off_while_busy_retries(m4emu):
     s.value = 2
     s.enabled = 1
     s.m.call(s.at('sl_poll'))
-    assert s.data(3) == 0
+    assert s.data(3) == 1 and s.data(1) == 0xff, 'On, its load of setlist 3 tried again next poll'
+
+
+def test_turning_on_with_another_saved_setlist_loads_it(m4emu):
+    s = Setlists(m4emu, current=0, slot=41, enabled=0)
+    s.value = 3
+    s.enabled = 1
+    s.m.call(s.at('sl_poll'))
+    assert s.queued() == (0x103, 41, 1) and s.data(1) == 3
+
+
+def test_the_ui_tick_creates_missing_setlists_once_while_on(m4emu):
+    ev = 0x28820000
+    s = Setlists(m4emu, missing={2, 5}, made=0, enabled=0)
+    s.m.write(ev, bytes([3]))
+    s.m.call(s.at('sl_post'), ev)
+    assert s.writes == [], 'Off: nothing'
+    s.m.u32(s.at('sl_data') + 0xc, 1)
+    s.m.write(ev, bytes([1]))
+    s.m.call(s.at('sl_post'), ev)
+    assert s.writes == [], 'not a tick'
+    s.m.write(ev, bytes([3]))
+    assert s.m.call(s.at('sl_post'), ev) == ev, 'the event is kept for the stock post'
+    assert [w[4][0] for w in s.writes] == [2, 5] and s.data(4) == 1 and s.loads() == []
+    s.writes.clear()
+    s.m.call(s.at('sl_post'), ev)
+    assert s.writes == [] and len(s.m.calls(LOAD_SETLIST)) == 7, 'once a boot'
 
 
 def test_sites_are_stock(m4emu):
