@@ -7,6 +7,20 @@ import msgpack
 import pytest
 
 import features
+
+
+def unpack(data):
+    """The reply as an editor reads it: Line 6's strings, NUL-terminated, as text."""
+    def clean(v):
+        if isinstance(v, bytes):
+            assert v.endswith(b'\0'), v
+            return v[:-1].decode()
+        if isinstance(v, list):
+            return [clean(x) for x in v]
+        if isinstance(v, dict):
+            return {clean(k): clean(x) for k, x in v.items()}
+        return v
+    return clean(msgpack.unpackb(data, raw=True, strict_map_key=False))
 import patch_amp as pa
 import patch_menu as pm
 import usb_commands
@@ -26,7 +40,7 @@ def test_the_command_is_claimed():
 @pytest.mark.parametrize('names', [[], ['bpm', 'setlists'], [f'feature_{n}' for n in range(20)]])
 def test_the_packed_reply_is_messagepack_with_zero_values(names):
     data, slots = bi.reply(names, 3, SETTINGS)
-    assert msgpack.unpackb(data, raw=False, strict_map_key=False) == \
+    assert unpack(data) == \
         {0: bi.VERSION, 1: names, 2: 3, 3: {name: 0 for name, *_ in SETTINGS}}
     assert [(pid, top, default) for _, pid, top, default in slots] == [s[1:] for s in SETTINGS]
     assert all(data[o - 1] == 0xce for o, *_ in slots)
@@ -63,7 +77,7 @@ class Info:
         self.m.call(MOD + self.sym['build_info_cmd'], STREAM, REQ)
         (stream, s, status, data), = self.replies
         assert (stream, s, status) == (STREAM, seq, 0)
-        return msgpack.unpackb(data, raw=False, strict_map_key=False)
+        return unpack(data)
 
 
 def test_register_adds_the_command_with_no_parameters(m4emu):

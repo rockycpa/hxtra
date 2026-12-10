@@ -1,6 +1,6 @@
 """Build info: HX Edit's editor service answers one more command with what this build has, so an editor need not guess
 (src/m4/build_info.s). The reply's result is the map {0: version 1, 1: [the features built in, by name], 2: NAM A2 Lite's slots
-(0 when the build has none), 3: {each HXtra setting's name: its value now}}. A Global Setting's value is read when asked, so an
+(0 when the build has none), 3: {each HXtra setting's name: its value now}}, its names NUL-terminated as Line 6's strings are. A Global Setting's value is read when asked, so an
 editor sees one turned Off on the unit (setlists.enabled 0, say); the rest is fixed when the firmware is built.
 
 Why: features are chosen per build, and some cannot be told apart from stock by what the unit stores. NAM A2 Lite takes the
@@ -26,7 +26,7 @@ CALLED = (
 
 
 def pack_str(text):
-    data = text.encode()
+    data = text.encode() + b'\0'                   # Line 6's strings carry their NUL, and editors read them so
     if len(data) < 32:
         return bytes([0xa0 | len(data)]) + data
     return bytes([0xd9, len(data)]) + data
