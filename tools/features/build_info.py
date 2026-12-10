@@ -1,6 +1,6 @@
 """Build info: HX Edit's editor service answers one more command with what this build has, so an editor need not guess
 (src/m4/build_info.s). The reply's result is the map {0: version 1, 1: [the features built in, by name], 2: NAM A2 Lite's slots
-(0 when the build has none), 3: {each HXtra setting's name: its value now}}, its names NUL-terminated as Line 6's strings are. A Global Setting's value is read when asked, so an
+(0 when the build has none), 3: {each HXtra setting's name: its value now}, 4: {each setting's name: [its Global Setting ID, its maximum]}}, its names NUL-terminated as Line 6's strings are. A Global Setting's value is read when asked, so an
 editor sees one turned Off on the unit (setlists.enabled 0, say); the rest is fixed when the firmware is built.
 
 Why: features are chosen per build, and some cannot be told apart from stock by what the unit stores. NAM A2 Lite takes the
@@ -32,6 +32,17 @@ def pack_str(text):
     return bytes([0xd9, len(data)]) + data
 
 
+def pack_uint(n):
+    """n >= 0 in MessagePack's narrowest unsigned form."""
+    if n < 0x80:
+        return bytes([n])
+    if n < 0x100:
+        return b'\xcc' + bytes([n])
+    if n < 0x10000:
+        return b'\xcd' + struct.pack('>H', n)
+    return b'\xce' + struct.pack('>I', n)
+
+
 def pack_count(n, fix, x16):
     """A map's or an array's head: fixmap 0x80 or fixarray 0x90 below 16, else map16 0xde or array16 0xdc."""
     return bytes([fix | n]) if n < 16 else bytes([x16]) + struct.pack('>H', n)
@@ -40,7 +51,7 @@ def pack_count(n, fix, x16):
 def reply(names, nam_slots, settings):
     """(the reply's bytes, [(the offset of a setting's uint32, its ID, max, default)]) for the features names, the NAM slot count
     and settings [(name, ID, max, default)]: each value is a uint32 (0xce) the command fills in when asked."""
-    out = bytearray(b'\x84' + b'\x00' + bytes([VERSION]) + b'\x01' + pack_count(len(names), 0x90, 0xdc))
+    out = bytearray(b'\x85' + b'\x00' + bytes([VERSION]) + b'\x01' + pack_count(len(names), 0x90, 0xdc))
     for name in names:
         out += pack_str(name)
     out += b'\x02' + bytes([nam_slots]) + b'\x03' + pack_count(len(settings), 0x80, 0xde)
@@ -49,6 +60,10 @@ def reply(names, nam_slots, settings):
         out += pack_str(name) + b'\xce'
         slots.append((len(out), pid, top, default))
         out += bytes(4)
+    # Each setting's ID and maximum, so an editor can change it as HX Edit changes a stock Global Setting
+    out += b'\x04' + pack_count(len(settings), 0x80, 0xde)
+    for name, pid, top, default in settings:
+        out += pack_str(name) + b'\x92' + pack_uint(pid) + pack_uint(top)
     return bytes(out), slots
 
 
