@@ -6,9 +6,9 @@ Eight setlists of 126 presets instead of one. Status tags as in [conventions.md]
 
 - Built into every web page build, HX Stomp only (`STOMP_ONLY`: an HX Stomp XL build leaves it out).
 - **Global Settings > Setlists** (`setlists.enabled`, virtual `0xf9`, container 114 bits 8..9), Off by default. The LED tick's poll copies it into `sl_data` every 50 ms; every hook reads that copy.
-- **Off** behaves as the stock: the setlist count (`0x28df11a8`, owned) is 1, every load is of setlist 1 (`min(setlist, 0)`, as the stock), Home's press opens the stock preset list, the Save screen has no setlist choice or `S1` prefix, Home has no tag, CC 32 is ignored, and nothing is created.
+- **Off** behaves as the stock: the setlist count (`0x28df11a8`, owned) is 1, every load is of setlist 1 (`min(setlist, 0)`, as the stock), Home's press opens the stock preset list, the Save screen has no setlist choice or `S1` prefix, Home has no page icon, CC 32 is ignored, and nothing is created.
 - **Turning it Off** loads setlist 1 at the current preset number when the unit was elsewhere. The Setlist setting keeps its value, so turning it On again goes back there.
-- **Turning it On** (in the menu, or On at boot) follows the Setlist setting as at boot: it loads a preset only when the saved setlist is not the current one, so unsaved edits stay. While On, the UI task's 100 Hz tick (`sl_post`, a `chain_entry` before the event post `0x28db8830`, class-3 events) creates any of setlists 2–8 that has no file (`sl_create`), once a boot, under the directory cache's lock and on the UI task's stack (the LED task's is too small for file writes). An explicit load before that tick creates them first. Nothing is created at boot itself.
+- **Turning it On** (in the menu, or On at boot) follows the Setlist setting as at boot: it loads a preset only when the saved setlist is not the current one, so unsaved edits stay. While On, the 100 Hz tick (class-3 events, which the key-queue drain task `0x28db88a0` hands to the event post `0x28db8830`; `sl_post` is a `chain_entry` before that post, [m4/footswitches.md](../m4/footswitches.md)) creates any of setlists 2–8 that has no file (`sl_create`), once a boot, under the directory cache's lock and on the drain task's 4 KB stack (`0x281f5df4`; the LED task's is too small for file writes). An explicit load before that tick creates them first. Nothing is created at boot itself.
 - The current setlist (`setlists.current`) is now virtual `0xf8` (container 114 bits 4..7; `0xf5` is More Blocks'). It is a `Setting(shown=False)`: kept, with its ID and limits, on no menu page.
 
 ## On the unit [verified on unit, RAM runs, 2026-12-08]
@@ -23,7 +23,7 @@ Eight setlists of 126 presets instead of one. Status tags as in [conventions.md]
 - **Saving into any setlist:** on the Save screen (mode 0), pressing the Upper Knob steps through setlists 1–8. The setlist is shown in front of the destination preset's name ("1A  S3 New Preset"), and turning the knob still picks the slot.
   - After saving, the unit is on the copy, the same as when stock saves to a different slot.
   - Checked over USB: a copy from setlist 1 into setlist 3 landed in setlist 3, and setlists 1 and 2 were unchanged.
-- **Creating setlists:** any of setlists 2–8 that has no file is created with 126 "New Preset"s (at boot in these runs; now from the UI task's tick while Setlists is On, see above).
+- **Creating setlists:** any of setlists 2–8 that has no file is created with 126 "New Preset"s (at boot in these runs; now from the 100 Hz tick while Setlists is On, see above).
 - **Remembering the current setlist** across power cycles uses `setlists.current` (now `0xf8`). This needs an install to verify.
 
 ## MIDI and HX Edit [verified offline: tests/test_setlists.py; not yet on the unit]
@@ -36,19 +36,19 @@ Eight setlists of 126 presets instead of one. Status tags as in [conventions.md]
 - **HX Edit's preset select** (command 0x14, `0x28e1b2d8`): its reply at `0x28e1b300` (owned) goes to `sl_hx_edit`, which ORs `EXPLICIT` into the setlist the request carried (`[sp, #0x20]`) before the stock call at `0x28e1b308` reads it. [More blocks](https://github.com/wisemandenny/hxtra/pull/270) owns that call. The preset load hook then treats it as an explicit choice, setlist 1 too.
 
 
-## The setlist on Home [verified offline: tests/test_setlists.py; seen on the unit, RAM run, 2026-12-08]
+## The setlist on Home [verified offline: tests/test_setlists.py; seen on the unit, RAM run, 2026-12-10, with BPM Display at its defaults]
 
-- Home shows the current setlist as `S1`–`S8` just left of the preset number, e.g. `S4 11A`. It's always shown, including `S1`.
-- `sl_top` runs after the top view's paint (`chain_ptr` on the literal `0x28d96d90`, paint `0x28dca359`, shared with [more snapshots](more-snapshots.md)'s camera digits). It draws straight into the framebuffer, as that feature does. The next paint's GPDMA copy keeps those pixels, so the tag is redrawn after every top-view paint.
+- While Setlists is On, Home shows the current setlist as a page icon with its digit (`1`–`8`) between the preset number and the snapshot camera, e.g. `11A [4] (3)`. It is always shown, including `1`.
+- `sl_top` runs after the top view's paint (`chain_ptr` on the literal `0x28d96d90`, paint `0x28dca359`, shared with [more snapshots](more-snapshots.md)'s camera digits). It draws straight into the framebuffer, as that feature does. The next paint's GPDMA copy keeps those pixels, so the icon is redrawn after every top-view paint.
 - **Placement:**
-  - The preset number is the text widget at `0x2812ab10` (top view `0x2812aae0` + 0x30): hx35_boldFont, white, anchor 7 at (160, 237).
-  - The tag is hx28_boldFont, white, anchor 0 (left, bottom), at x 8 whatever the number's width.
-  - Its cell bottom is 5 rows below the number's (`237 - height - 5`), because hx28_boldFont inks rows 5–25 of its cell and hx35_boldFont from row 0. That keeps the bottoms of the characters level.
-  - The snapshot camera at the right is untouched.
+  - The preset number is the text widget at `0x2812ab10` (top view `0x2812aae0` + 0x30): hx35_boldFont, white, anchor 7 at (160, 237). On the unit it ends at x 196; the camera starts at x 262.
+  - The icon is 40×35 at x 210..249, centred in that gap, as tall as the camera (rows 202..236). Its bottom is the number's (`237 - height`).
+  - Its 1 px edge is the camera's grey (`0x838583`), its top right corner folded down 8 px; the digit is hx28_boldFont, white, centred.
+  - It stays clear of [BPM Display](bpm.md)'s tempo, which is drawn at the top left (anchor 6 at (2, 238)). An earlier version had the icon at x 6..45; with BPM Display on, the tempo text covered it completely [seen on the unit, RAM run, 2026-12-10].
 - **Erasing:**
-  - Each paint fills the tag's 46×30 box black before drawing the text, with glyph pixels only (mode 1).
-  - While the number is hidden there is no tag, and the last one is erased.
-- **Known conflict:** with [BPM Display](bpm.md)'s dot at Left (x 70–99), the tag can cover part of the dot.
+  - Each paint fills the icon's 40×35 box black before drawing it.
+  - While the number is hidden there is no icon, and the last one is erased.
+- **Known conflict:** with BPM Display's dot at Right or Both (x 221–250), the icon and the dot share columns. The dot's default is Left (x 70–99), which is clear.
 - **Offline preview:** rendered from the stock firmware's own glyphs and camera icons by a script outside this tree.
 
 ## Names

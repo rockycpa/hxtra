@@ -79,9 +79,9 @@
 .equ FILL, 0x100017e9               @ (fb, x, y, w; h, colour, anchor): anchor 0 puts x, y at the bottom left
 .equ DRAW_TEXT, 0x28db7aa5          @ (fb, text, length, x; y, font, colour, anchor, mode): mode 1 draws only the glyphs' pixels
 .equ TAG_FONT, 2                    @ hx28_boldFont: the digits 13..15 px wide (1: 8), ink rows 5..25 of the cell from its bottom
-.equ TAG_X, 6                       @ the sheet, a set list on paper: as tall as the snapshot camera (rows 202..236), as far from
-.equ TAG_W, 40                      @ the screen's left as the camera from its right, its 1 px edge the camera's grey, its top right
-.equ TAG_H, 35                      @ corner folded down
+.equ TAG_X, 210                     @ the sheet, a set list on paper: as tall as the snapshot camera (rows 202..236), centred in the
+.equ TAG_W, 40                      @ gap between the preset number (to x 196) and the camera (from x 262), clear of BPM Display's
+.equ TAG_H, 35                      @ tempo at the top left; its 1 px edge the camera's grey, its top right corner folded down
 .equ TAG_FOLD, 8                    @ the fold's side
 .equ TAG_FOLD_X, TAG_X + TAG_W - TAG_FOLD
 .equ WHITE, 0xffffff
@@ -375,7 +375,7 @@ sl_poll:
     str r0, [r4, #0xc]
     b 9f
 4:  movs r0, #0xff                @ turned On (or On at boot): the setting is followed as at boot, so its setlist loads only
-    str r0, [r4, #4]                @ when it is not the current one; the UI task's tick creates any missing setlists (sl_post)
+    str r0, [r4, #4]                @ when it is not the current one; the 100 Hz tick creates any missing setlists (sl_post)
     b 1f
 5:  cbnz r0, 7f
     str r0, [r4, #8]                @ Off: nothing to store
@@ -409,8 +409,8 @@ sl_poll:
 9:  pop {r4, r5, r6, pc}
 
 .thumb_func
-sl_post:                            @ before the UI task posts an event (r0): its tick (class 3), while On, creates setlists 2..8
-    ldrb r1, [r0]                   @ once a boot, on the UI task's stack, with no preset load
+sl_post:                            @ before the key-queue drain task posts an event (r0): the 100 Hz tick (class 3), while On, creates setlists 2..8
+    ldrb r1, [r0]                   @ once a boot, on the drain task's 4 KB stack (0x281f5df4), with no preset load
     cmp r1, #3
     it ne
     bxne lr
@@ -1113,7 +1113,7 @@ sl_names_pack:                      @ -> r0 the bytes of sl_usbbuf: a MessagePac
     pop {r4-r7, pc}
 
 .thumb_func
-sl_top:                             @ after the top view's paint (r0 framebuffer): a sheet with setlist n's digit at the screen's left, its
+sl_top:                             @ after the top view's paint (r0 framebuffer): a sheet with setlist n's digit right of the preset number, its
                                     @ bottom level with the preset number's
     push {r4-r7, lr}                @ drawn into the framebuffer, which the next paint's copy keeps, so redrawn after every paint
     sub sp, #20

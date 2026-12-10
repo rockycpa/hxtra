@@ -3,10 +3,10 @@ eight setlists by name: turn to pick one, press to open its presets (the stock p
 to rename it. The Save screen's Upper Knob press picks the setlist a preset is saved into (copying it there). The footswitches, the preset scroll and MIDI Program Change stay in the current setlist, as the stock does with its
 one; HX Edit's preset load chooses one too, and MIDI CC 32 (0..7: setlist 1..8) the one the next Program Change loads from. The
 unit keeps the current setlist over a power cycle (a setting on no menu page). While Setlists is On (from boot, or once turned On in the
-menu) the UI task's tick creates setlists 2..8 that the unit has no file for, with 126 empty presets, as the stock creates
+menu) the 100 Hz tick creates setlists 2..8 that the unit has no file for, with 126 empty presets, as the stock creates
 setlist 1, once a boot and with no preset load; turning it On loads a preset only when the saved setlist is not the current one. Setlist 1's name is the stock one (HX Edit shows it); 2..8 are kept in Globals file 6, which no stock code uses. Home
 shows the current setlist as a page with its number, opposite the snapshot camera. Global Settings > Setlists (0xf9), Off by
-default: Off, the unit has one setlist as stock (the count 1, setlist 1 loaded, no list, tag or Save-screen choice, CC 32
+default: Off, the unit has one setlist as stock (the count 1, setlist 1 loaded, no list, page icon or Save-screen choice, CC 32
 ignored), and creates nothing. In every web page build; HX Stomp only (STOMP_ONLY: an HX Stomp XL build leaves it out)."""
 import usb_commands
 from features import Setting
@@ -49,7 +49,7 @@ CC_CALL, CC_HANDLER = 0x28d9b926, 0x28d9b120
 # pending load (setlist 0, preset) ended by its CRIT_OUT call: a CC 32 before it sets the setlist of both.
 PC_SAME_CALL, SAME_PRESET = 0x28d9b0dc, 0x28df0244
 PC_PEND_CALL, CRIT_OUT = 0x28d9b0fa, 0x28e249a8
-# Every UI event to its listeners (event): the UI task's 100 Hz tick (class 3) creates setlists 2..8 while On; push {r3-r7,lr}; mov r4,r0
+# Every UI event to its listeners (event), from the key-queue drain task: its 100 Hz tick (class 3) creates setlists 2..8 while On; push {r3-r7,lr}; mov r4,r0
 POST, POST_STOCK = 0x28db8830, bytes.fromhex('f8b5 0446')
 LED_TICK_CALL, LED_SLEEP = 0x28db7f44, 0x28e24c58                    # the LED task's 1 ms sleep: the setting's poll
 NEW_PRESET, NEW_PRESET_TEXT = 0x28e3a8a4, b'New Preset\0'           # an empty preset's name
@@ -84,7 +84,7 @@ REGISTER_ALL_CALL, REGISTER_ALL = 0x28d96adc, 0x28e1661c       # the boot's call
 CMD = usb_commands.by_feature()['setlists']
 # The Save screen's OK: cmp r3, #3; bhi (no stock mode above 3), then the modes' table; mode 4 renames a setlist.
 SAVE_OK, SAVE_OK_STOCK = 0x28dcae7a, bytes.fromhex('032bb6d8')
-TOP_PAINT_LIT, TOP_PAINT = 0x28d96d90, 0x28dca359                     # the top view's paint: the setlist tag left of the preset number
+TOP_PAINT_LIT, TOP_PAINT = 0x28d96d90, 0x28dca359                     # the top view's paint: the setlist page icon (a sheet with its digit) at the screen's left
 
 
 def apply(p):

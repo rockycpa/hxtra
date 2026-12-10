@@ -260,7 +260,7 @@ Sends a MIDI message out of MIDI Out and USB when the block turns on or off (a f
 - On the Save screen, pressing the Upper Knob steps through setlists 1–8, so a preset can be saved into any of them.
 - The footswitches, preset scrolling and Program Change stay inside the current setlist. MIDI CC 32 (0–7) picks setlist 1–8 for the next Program Change.
   For example, setlist 3, preset 11A: CC 32 value 2, then Program Change 30 (presets count from 0, three to a bank: 1A is 0, 2A is 3).
-- Home shows the current setlist at the top left as a page with its number, across from the snapshot camera.
+- Home shows the current setlist as a page with its number, between the preset number and the snapshot camera.
 - HX Edit shows the HX Stomp's current setlist.
 - Off by default: turn on Global Settings › Setlists. Off, the HX Stomp has its one stock setlist.
 
