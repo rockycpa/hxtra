@@ -665,23 +665,36 @@ def top(s, width, visible=1, top_y=237, height=35):
     return list(s.drawn)
 
 
-def test_tag_shows_the_setlist_at_the_left_level_with_the_preset_number(m4emu):
+def sheet(digit, x=19, y=202):
+    """What sl_top draws for setlist digit: erased, the sheet's grey edge and black inside, its top right corner folded, the digit."""
+    g, top, fx = 0x838583, y + 34, 38
+    fold = []
+    for k in range(8):
+        fold.append(('fill', fx + k, top - k, 1, 1, g, 0))
+        if k < 7:
+            fold.append(('fill', fx + k + 1, top - k, 7 - k, 1, 0, 0))
+    return [('fill', 6, y, 40, 35, 0, 0), ('fill', 6, y, 40, 35, g, 0), ('fill', 7, y + 1, 38, 33, 0, 0), *fold,
+            ('fill', fx, y + 27, 1, 8, g, 0), ('fill', fx, y + 27, 8, 1, g, 0),
+            ('text', digit, 1, x, y + 2, 2, 0xffffff, 0, 1)]
+
+
+def test_tag_is_a_sheet_with_the_setlist_at_the_left_level_with_the_preset_number(m4emu):
     s = Setlists(m4emu, current=3)
-    # at x 8 whatever the number's width; ink level: the tag's cell bottom 5 rows below the number's, 237 - 35
-    assert top(s, 60) == [('fill', 8, 197, 46, 30, 0, 0), ('text', b'S4', 2, 8, 197, 2, 0xffffff, 0, 1)]
-    assert top(s, 80) == [('fill', 8, 197, 46, 30, 0, 0), ('text', b'S4', 2, 8, 197, 2, 0xffffff, 0, 1)]
+    # at x 8 whatever the number's width; its bottom the number's, 237 - 35; the digit's ink rows 3..18 of the sheet
+    assert top(s, 60) == sheet(b'4')
+    assert top(s, 80) == sheet(b'4')
 
 
 def test_tag_follows_the_current_setlist(m4emu):
     s = Setlists(m4emu, current=7)
-    assert top(s, 60)[-1][1] == b'S8'
+    assert top(s, 60)[-1][1] == b'8'
     s.m.u32(CUR, 0)
-    assert top(s, 60)[-1][1] == b'S1'
+    assert top(s, 60) == sheet(b'1', x=22), 'a 1 is 8 px wide, centred too'
 
 
 def test_no_tag_while_the_number_is_hidden(m4emu):
     s = Setlists(m4emu, current=1)
     top(s, 60)
-    assert top(s, 60, visible=0) == [('fill', 8, 197, 46, 30, 0, 0)]
+    assert top(s, 60, visible=0) == [('fill', 6, 202, 40, 35, 0, 0)]
     assert top(s, 60, visible=0) == []
-    assert top(s, 60)[-1][1] == b'S2'
+    assert top(s, 60)[-1][1] == b'2'

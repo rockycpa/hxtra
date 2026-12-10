@@ -78,11 +78,14 @@
 .equ PNUM, 0x2812ab10               @ the top view's (0x2812aae0) preset number: a text widget, centred on x 160, its top at y 237
 .equ FILL, 0x100017e9               @ (fb, x, y, w; h, colour, anchor): anchor 0 puts x, y at the bottom left
 .equ DRAW_TEXT, 0x28db7aa5          @ (fb, text, length, x; y, font, colour, anchor, mode): mode 1 draws only the glyphs' pixels
-.equ TAG_FONT, 2                    @ hx28_boldFont
-.equ TAG_X, 8                       @ the tag's left edge, near the screen's left
-.equ TAG_W, 46                      @ the box the tag is erased in: "S8" and some
-.equ TAG_H, 30
-.equ TAG_INK, 5                     @ hx28_boldFont's digits and S ink rows 5..25 of its cell, hx35_boldFont's from row 0: ink level
+.equ TAG_FONT, 2                    @ hx28_boldFont: the digits 13..15 px wide (1: 8), ink rows 5..25 of the cell from its bottom
+.equ TAG_X, 6                       @ the sheet, a set list on paper: as tall as the snapshot camera (rows 202..236), as far from
+.equ TAG_W, 40                      @ the screen's left as the camera from its right, its 1 px edge the camera's grey, its top right
+.equ TAG_H, 35                      @ corner folded down
+.equ TAG_FOLD, 8                    @ the fold's side
+.equ TAG_FOLD_X, TAG_X + TAG_W - TAG_FOLD
+.equ WHITE, 0xffffff
+.equ GREY, 0x838583                 @ the camera's outline
 .equ PL_PANEL, 0xd                  @ the preset list's panel
 .equ SETLISTS, 8
 .equ PRESETS, 126
@@ -1110,7 +1113,8 @@ sl_names_pack:                      @ -> r0 the bytes of sl_usbbuf: a MessagePac
     pop {r4-r7, pc}
 
 .thumb_func
-sl_top:                             @ after the top view's paint (r0 framebuffer): "S<n>" at the screen's left, level with the preset number
+sl_top:                             @ after the top view's paint (r0 framebuffer): a sheet with setlist n's digit at the screen's left, its
+                                    @ bottom level with the preset number's
     push {r4-r7, lr}                @ drawn into the framebuffer, which the next paint's copy keeps, so redrawn after every paint
     sub sp, #20
     mov r4, r0
@@ -1124,10 +1128,9 @@ sl_top:                             @ after the top view's paint (r0 framebuffer
     ldr r0, [r7]
     orrs r0, r6
     beq 3f                          @ neither shown nor to erase
-    ldr r2, [r5, #0xc]              @ the number's bottom: its top less its height, less the tag font's blank rows
+    ldr r2, [r5, #0xc]              @ the number's bottom: its top less its height (hx35_boldFont inks from its cell's row 0)
     ldr r0, [r5, #0x14]
     subs r2, r2, r0
-    subs r2, #TAG_INK
     cbnz r6, 1f
     ldr r2, [r7, #4]                @ hidden: erase where it was
 1:  str r2, [r7, #4]
@@ -1141,29 +1144,89 @@ sl_top:                             @ after the top view's paint (r0 framebuffer
     movs r3, #TAG_W
     mov r0, r4
     CALL FILL
-    cbz r6, 3f
-    ldr r0, =CUR
+    cmp r6, #0
+    beq 3f
+    ldr r5, [r7, #4]                @ the sheet's bottom
+    ldr r0, =GREY                   @ the sheet: grey, then black inside its edge
+    movs r1, #TAG_X
+    mov r2, r5
+    movs r3, #TAG_W
+    mov ip, #TAG_H
+    bl sl_box
+    movs r0, #0
+    movs r1, #TAG_X + 1
+    adds r2, r5, #1
+    movs r3, #TAG_W - 2
+    mov ip, #TAG_H - 2
+    bl sl_box
+    movs r6, #0                     @ the fold, row k from the top: black right of its diagonal, grey on it
+4:  adds r2, r5, #TAG_H - 1
+    subs r2, r2, r6
+    add.w r1, r6, #TAG_FOLD_X
+    push {r1, r2}
+    ldr r0, =GREY
+    movs r3, #1
+    mov ip, #1
+    bl sl_box
+    pop {r1, r2}
+    adds r1, #1
+    rsb r3, r6, #TAG_FOLD - 1
+    cbz r3, 5f
+    movs r0, #0
+    mov ip, #1
+    bl sl_box
+5:  adds r6, #1
+    cmp r6, #TAG_FOLD
+    blo 4b
+    ldr r0, =GREY                   @ the folded flap's edges: down from the top, then across to the right edge
+    movs r1, #TAG_FOLD_X
+    add.w r2, r5, #TAG_H - TAG_FOLD
+    movs r3, #1
+    mov ip, #TAG_FOLD
+    bl sl_box
+    ldr r0, =GREY
+    movs r1, #TAG_FOLD_X
+    add.w r2, r5, #TAG_H - TAG_FOLD
+    movs r3, #TAG_FOLD
+    mov ip, #1
+    bl sl_box
+    ldr r0, =CUR                    @ the digit, centred, its ink rows 7..27 of the sheet
     ldr r0, [r0]
     adds r0, #'1'
-    strb r0, [r7, #9]
-    ldr r0, [r7, #4]
-    str r0, [sp]
-    movs r0, #TAG_FONT
-    str r0, [sp, #4]
-    mvn r0, #0xff000000
-    str r0, [sp, #8]
-    movs r0, #0                     @ anchor 0: x the left edge, y the bottom
-    str r0, [sp, #12]
-    movs r0, #1
-    str r0, [sp, #16]
-    movs r3, #TAG_X
-    movs r2, #2
+    strb r0, [r7, #8]
+    movs r1, #TAG_FONT
+    str r1, [sp, #4]
+    ldr r1, =WHITE
+    str r1, [sp, #8]
+    movs r1, #0                     @ anchor 0: x the left edge, y the bottom
+    str r1, [sp, #12]
+    movs r1, #1
+    str r1, [sp, #16]
+    cmp r0, #'1'
+    ite eq
+    moveq r3, #TAG_X + (TAG_W - 8) / 2
+    movne r3, #TAG_X + (TAG_W - 14) / 2
+    adds r5, #2                     @ the cell's bottom: ink from its row 5, the digit's from the sheet's row 7
+    str r5, [sp]
+    movs r2, #1
     add.w r1, r7, #8
     mov r0, r4
     CALL DRAW_TEXT
 3:  CALL WUNLOCK
     add sp, #20
     pop {r4-r7, pc}
+
+sl_box:                             @ (r4 framebuffer, r0 colour, r1 x, r2 y, r3 w, ip h): a filled box, from its bottom left
+    push {r4, lr}
+    sub sp, #16
+    str ip, [sp]
+    str r0, [sp, #4]
+    mov r0, r4
+    movs r4, #0                     @ anchor 0: x, y the bottom left
+    str r4, [sp, #8]
+    CALL FILL
+    add sp, #16
+    pop {r4, pc}
 
 HXTRA_SETTING_GET
 HXTRA_SETTING_SET
@@ -1207,10 +1270,10 @@ sl_hint:
 sl_title:
     .asciz "Rename Setlist"
 .balign 4
-sl_tag:                             @ the setlist tag at the screen's left: 1 while shown, its bottom, its text
+sl_tag:                             @ the setlist sheet at the screen's left: 1 while shown, its bottom, its digit
     .word 0, 0
-    .ascii "S1"
-    .byte 0, 0
+    .ascii "1"
+    .byte 0, 0, 0
 .balign 4
 sl_dest:
     .word 0                         @ the Save screen's setlist + 1; 0: the current one

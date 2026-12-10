@@ -5,7 +5,7 @@ one; HX Edit's preset load chooses one too, and MIDI CC 32 (0..7: setlist 1..8) 
 unit keeps the current setlist over a power cycle (a setting on no menu page). While Setlists is On (from boot, or once turned On in the
 menu) the UI task's tick creates setlists 2..8 that the unit has no file for, with 126 empty presets, as the stock creates
 setlist 1, once a boot and with no preset load; turning it On loads a preset only when the saved setlist is not the current one. Setlist 1's name is the stock one (HX Edit shows it); 2..8 are kept in Globals file 6, which no stock code uses. Home
-shows the current setlist as "S1".."S8" at the left of the preset number's line. Global Settings > Setlists (0xf9), Off by
+shows the current setlist as a page with its number, opposite the snapshot camera. Global Settings > Setlists (0xf9), Off by
 default: Off, the unit has one setlist as stock (the count 1, setlist 1 loaded, no list, tag or Save-screen choice, CC 32
 ignored), and creates nothing. In every web page build; HX Stomp only (STOMP_ONLY: an HX Stomp XL build leaves it out)."""
 import usb_commands
