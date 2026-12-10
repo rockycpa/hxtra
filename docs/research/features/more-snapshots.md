@@ -43,7 +43,7 @@ The snapshot manager and select: [m4/snapshots.md](../m4/snapshots.md). The pres
 
 ## USB: command `0x65`, the snapshot banks [verified offline: tests/test_more_snapshots.py `test_usb_*`; not yet run on the unit]
 
-HX Edit's editor service (service 6) gets one more command. It claims `0x65` in `tools/usb_commands.py`, and stock HX Edit never sends it. It is registered at boot by a `chain_bl` after `0x28d96adc`, the same call [setlists](setlists.md) chains for `0x64`. The framing is in `tools/hx_ctl.py`'s docstring.
+HX Edit's editor service (service 6) gets one more command. It claims `0x65` in `tools/usb_commands.py`, and stock HX Edit never sends it. It is registered at boot by a `chain_bl` after `0x28d96adc`, the same call the setlists feature (#319) chains for `0x64`. The framing is in `tools/hx_ctl.py`'s docstring.
 
 | Request params (key `0x65`) | Action |
 | --- | --- |
