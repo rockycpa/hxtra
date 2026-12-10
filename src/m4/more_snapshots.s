@@ -321,14 +321,16 @@ snaps_cross:                        @ (manager, index, the index being left): un
     adr.w r6, snaps_data
     ldrb r0, [r6, #1]
     cbnz r0, snaps_ready
-    adr.w r0, snaps_shadow          @ bank B since the preset loaded: three default records, which snaps_own gives a sound
+    adr.w r0, snaps_temp          @ bank B since the preset loaded: three default records, which snaps_own gives a sound
+    add.w r0, r0, #REC                @ snaps_shadow, past snaps_temp: an adr reaches snaps_temp from further
     movs r1, #0
     movw r2, #3 * REC
     ldr r3, =MEMSET
     blx r3
     movs r7, #0
 snaps_init:
-    adr.w r1, snaps_shadow
+    adr.w r1, snaps_temp
+    add.w r1, r1, #REC                @ snaps_shadow, past snaps_temp: an adr reaches snaps_temp from further
     mov.w r2, #REC
     mla r1, r2, r7, r1
     adr.w r2, snaps_names
@@ -358,7 +360,8 @@ snaps_ready:
     adr.w r0, snaps_temp
     mov r1, r9
     bl snaps_copy
-    adr.w r1, snaps_shadow          @ the record just swapped out holds the sound being left, with its edits
+    adr.w r1, snaps_temp          @ the record just swapped out holds the sound being left, with its edits
+    add.w r1, r1, #REC                @ snaps_shadow, past snaps_temp: an adr reaches snaps_temp from further
     mov.w r2, #REC
     mla r1, r2, r11, r1
     mov r0, r9
@@ -429,7 +432,8 @@ snaps_loaded:                       @ before the preset parser fills the records
     strb r2, [r0, #6]
     movs r2, #1
     strb r2, [r0, #1]
-    adr.w r0, snaps_shadow
+    adr.w r0, snaps_temp
+    add.w r0, r0, #REC                @ snaps_shadow, past snaps_temp: an adr reaches snaps_temp from further
     add.w r1, r0, #3 * REC
     movw r2, #3 * REC
     ldr r3, =MEMCPY
@@ -458,7 +462,8 @@ snaps_match:                        @ (r4 the manager) after a swap: the incomin
     movhi.w r8, #SLOTS
     adr.w r0, snaps_data
     ldrh.w r9, [r0, #MARKED]
-    adr.w r5, snaps_shadow
+    adr.w r5, snaps_temp
+    add.w r5, r5, #REC                @ snaps_shadow, past snaps_temp: an adr reaches snaps_temp from further
     movs r6, #3
 snaps_match_record:
     add.w r0, r4, #0x28
@@ -601,7 +606,8 @@ snaps_key_write:                    @ preset_keys.s's writer (stream): bank B af
     cbnz r0, snaps_key_put
     ldrb r0, [r6, #1]
     cbz r0, snaps_key_written       @ no bank B for this preset: a stock file
-    adr.w r5, snaps_shadow
+    adr.w r5, snaps_temp
+    add.w r5, r5, #REC                @ snaps_shadow, past snaps_temp: an adr reaches snaps_temp from further
 snaps_key_put:
     adr.w r1, snaps_file_head
     movs r2, #12
@@ -650,7 +656,8 @@ snaps_key_head_byte:
     cmp r3, #5
     bne snaps_key_head_byte
     adds r1, #8
-    adr.w r0, snaps_shadow
+    adr.w r0, snaps_temp
+    add.w r0, r0, #REC                @ snaps_shadow, past snaps_temp: an adr reaches snaps_temp from further
     add.w r0, r0, #3 * REC
     movw r2, #3 * REC
     ldr r3, =MEMCPY
@@ -867,7 +874,8 @@ snaps_flip_now:                    @ (manager): a flip on the current snapshot; 
 snaps_swap:                         @ the manager's three records and snaps_shadow trade places (r4 the manager)
     push {r4-r6, lr}
     add.w r4, r4, #RECS
-    adr.w r5, snaps_shadow
+    adr.w r5, snaps_temp
+    add.w r5, r5, #REC                @ snaps_shadow, past snaps_temp: an adr reaches snaps_temp from further
     movs r6, #3
 snaps_swap1:
     adr.w r0, snaps_temp
@@ -900,7 +908,8 @@ snaps_own:                          @ (r4 manager, r6 snaps_data) bank B's unmar
     push {r4-r8, lr}
     ldrb r0, [r6]
     cbnz r0, snaps_own_done
-    adr.w r5, snaps_shadow
+    adr.w r5, snaps_temp
+    add.w r5, r5, #REC                @ snaps_shadow, past snaps_temp: an adr reaches snaps_temp from further
     add.w r6, r4, #RECS
     ldr.w r8, =RECORD_COPY
     movs r7, #3
@@ -1310,7 +1319,8 @@ snaps_clear_number_stock:
     bx r2
 
 snaps_shadow_record:                @ (-, k) -> r0 record k of snaps_shadow; keeps r1 and r12
-    adr.w r0, snaps_shadow
+    adr.w r0, snaps_temp
+    add.w r0, r0, #REC                @ snaps_shadow, past snaps_temp: an adr reaches snaps_temp from further
     mov.w r2, #REC
     mla r0, r1, r2, r0
     bx lr
@@ -1499,7 +1509,8 @@ snaps_usb_rename:                   @ (n 0..5, name, its bytes) -> 0, or 1 for a
     beq 4f
     ldrb r0, [r7, #1]
     cbz r0, 6f
-4:  adr.w r0, snaps_shadow
+4:  adr.w r0, snaps_temp
+    add.w r0, r0, #REC                @ snaps_shadow, past snaps_temp: an adr reaches snaps_temp from further
     mov.w r1, #REC
     mla r5, r5, r1, r0
     cmp r6, #0
@@ -1569,7 +1580,8 @@ snaps_usb_pack:                     @ -> r0 the bytes of snaps_usbbuf: the reply
     add.w r6, r8, #RECS             @ the live bank: the manager's
     add r6, r1
     b 3f
-2:  adr.w r6, snaps_shadow
+2:  adr.w r6, snaps_temp
+    add.w r6, r6, #REC                @ snaps_shadow, past snaps_temp: an adr reaches snaps_temp from further
     add r6, r1
     cbz r0, 3f
     ldrb r2, [r7, #1]
@@ -1641,7 +1653,7 @@ snaps_armed:                        @ per footswitch 0..2: a lone press made in 
     .space 4
 snaps_usbbuf:                       @ the bank command's reply: 4 + 6 + 2 + 6 x 11 bytes at most
     .space 0x50
-snaps_temp:
+snaps_temp:                         @ right before snaps_shadow, which the code reaches as snaps_temp + REC
     .space REC
 snaps_shadow:                       @ the bank not live: three records as the manager's
     .space 3 * REC
