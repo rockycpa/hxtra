@@ -47,8 +47,20 @@ Eight setlists of 126 presets instead of one. Status tags as in [conventions.md]
   - It stays clear of [BPM Display](bpm.md)'s tempo, which is drawn at the top left (anchor 6 at (2, 238)). An earlier version had the icon at x 6..45; with BPM Display on, the tempo text covered it completely [seen on the unit, RAM run, 2026-12-10].
 - **Erasing:**
   - Each paint fills the icon's 40×35 box black before drawing it.
-  - While the number is hidden there is no icon, and the last one is erased.
-- **Known conflict:** with BPM Display's dot at Right or Both (x 221–250), the icon and the dot share columns. The dot's default is Left (x 70–99), which is clear.
+  - While the number is hidden there is no icon, and the last one is erased. A moved icon's old place is erased the same way.
+- **BPM Display's dot** (`sl_where`, read through the settings getter in builds with BPM Display only):
+  - Dot Position Left (the default, x 69..99), Off, or no BPM Display: the icon stays at x 210.
+  - Dot Position Right (x 221..250) takes that place, so the icon moves left of the preset number, to x 70..109, where the tempo leaves room. Measured from the stock fonts, tempos 20..240 (rightmost ink, x), against the preset number's leftmost ink at x 115 (02A..09A) or 116 (38C, 42C, 000):
+    - S (21 Reg): 37, with " X" 55. Shown.
+    - M (28 Bold): 50, with " X" 75. Shown without " X".
+    - L (41 Lite): 64, with " X" 94. Shown without " X".
+    - XL (35 Bold, digits only): 89. Hidden.
+    - Font Size Off: no tempo. Shown.
+  - " X" is BPM Display's mark for an external clock: the stock flag `0x28d9685c()` (byte `0x2812bd90`), which `sl_where` reads too.
+  - Dot Position Both: the icon stays at x 210, under the right dot. This case goes when Both is removed.
+  - Global Settings changes the dot and font; the return to Home repaints the whole screen. " X" comes and goes with no top-view paint, so the 50 ms poll (`sl_follow`) compares `sl_where` with the last place `sl_top` chose and asks for a repaint of both lists (`0x28db8508(1, 1)`), once. The Home view (list A) paints first, so the tempo is drawn before the icon goes over it or is erased.
+  - Erasing the icon at x 70 can cut the tempo, which only a Home paint redraws: `sl_top` notes it, and the next poll asks for list A (`(0, 1)`). The gap lasts one poll at most (50 ms).
+  - Not covered: a clock change in the microseconds between the two lists' paints of one pass could leave the icon over an " X" until the next top-view paint.
 - **Offline preview:** rendered from the stock firmware's own glyphs and camera icons by a script outside this tree.
 
 ## Names

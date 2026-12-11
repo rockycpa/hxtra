@@ -5,11 +5,12 @@ one; HX Edit's preset load chooses one too, and MIDI CC 32 (0..7: setlist 1..8) 
 unit keeps the current setlist over a power cycle (a setting on no menu page). While Setlists is On (from boot, or once turned On in the
 menu) the 100 Hz tick creates setlists 2..8 that the unit has no file for, with 126 empty presets, as the stock creates
 setlist 1, once a boot and with no preset load; turning it On loads a preset only when the saved setlist is not the current one. Setlist 1's name is the stock one (HX Edit shows it); 2..8 are kept in Globals file 6, which no stock code uses. Home
-shows the current setlist as a page with its number, opposite the snapshot camera. Global Settings > Setlists (0xf9), Off by
+shows the current setlist as a page with its number, between the preset number and the snapshot camera (with BPM Display's dot at
+Right: left of the preset number where the tempo leaves room, else none). Global Settings > Setlists (0xf9), Off by
 default: Off, the unit has one setlist as stock (the count 1, setlist 1 loaded, no list, page icon or Save-screen choice, CC 32
 ignored), and creates nothing. In every web page build; HX Stomp only (STOMP_ONLY: an HX Stomp XL build leaves it out)."""
 import usb_commands
-from features import Setting
+from features import Setting, bpm
 
 FLAG = 'HX_SETLISTS'
 TITLE = 'Setlists'
@@ -84,7 +85,20 @@ REGISTER_ALL_CALL, REGISTER_ALL = 0x28d96adc, 0x28e1661c       # the boot's call
 CMD = usb_commands.by_feature()['setlists']
 # The Save screen's OK: cmp r3, #3; bhi (no stock mode above 3), then the modes' table; mode 4 renames a setlist.
 SAVE_OK, SAVE_OK_STOCK = 0x28dcae7a, bytes.fromhex('032bb6d8')
-TOP_PAINT_LIT, TOP_PAINT = 0x28d96d90, 0x28dca359                     # the top view's paint: the setlist page icon (a sheet with its digit) at the screen's left
+TOP_PAINT_LIT, TOP_PAINT = 0x28d96d90, 0x28dca359                     # the top view's paint: the setlist page icon (a sheet with its digit)
+# BPM Display's dot at Right takes the icon's place: left of the preset number where the tempo leaves room, else hidden (sl_where)
+BPM_MODULE = 'src/m4/bpm.s'
+LEFT_FITS, LEFT_FITS_NO_X = (b'S', b'Off'), (b'M', b'L')
+
+
+def place_inc(has_bpm):
+    """place.inc: SL_BPM; with BPM Display, Dot Position's Right, the Font Size masks and the stock " X" flag's getter."""
+    if not has_bpm:
+        return '.equ SL_BPM, 0\n'
+    values = {s.key: s.values for s in bpm.SETTINGS}
+    left, no_x = (sum(1 << values['font'].index(v) for v in sizes) for sizes in (LEFT_FITS, LEFT_FITS_NO_X))
+    return (f'.equ SL_BPM, 1\n.equ SL_DOT_RIGHT, {values["dot"].index(b"Right")}\n.equ SL_FONTS_LEFT, {left:#x}\n'
+            f'.equ SL_FONTS_LEFT_NO_X, {no_x:#x}\n.equ SL_EXTERNAL, {bpm.STOMP.external:#x}\n')
 
 
 def apply(p):
@@ -105,7 +119,8 @@ def apply(p):
     save_ok = p.own_entry(SAVE_OK, SAVE_OK_STOCK, "the Save screen's OK")
     inc = f'.equ STOCK_LOAD, {hook.stock | 1:#x}\n' + ''.join(
         f'.equ {name}_STOCK, {h.stock | 1:#x}\n' for name, h in hooks.items())
-    m = p.module('src/m4/setlists.s', inc={'load.inc': inc, 'usb.inc': usb_commands.inc('setlists')})
+    m = p.module('src/m4/setlists.s', inc={'load.inc': inc, 'usb.inc': usb_commands.inc('setlists'),
+                                           'place.inc': place_inc(BPM_MODULE in p.modules)})
     hook.to(m['sl_load'])
     count.to(m['sl_count'])
     p.own_call(HX_EDIT_REPLY, REPLY, "HX Edit's preset select reply", m['sl_hx_edit'])

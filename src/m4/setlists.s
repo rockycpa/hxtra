@@ -12,6 +12,7 @@
 .include "hxtra.inc"
 .include "usb.inc"                  @ CMD: the setlist names' command, this feature's line in tools/usb_commands.py
 .include "load.inc"                 @ STOCK_LOAD and the stock preset list functions, past their moved prologues
+.include "place.inc"                @ SL_BPM and BPM Display's values the page icon's place depends on (tools/features/setlists.py)
 .equ CUR, 0x2822a2e4                @ the current setlist
 .equ CACHE_LOCK, 0x2822a2dc         @ the setlist directory cache's mutex
 .equ CACHE_DIR, 0x2822d2d0          @ the cache: 126 entries of 0x24 bytes, {preset file ID, name}
@@ -83,7 +84,8 @@
 .equ TAG_W, 40                      @ gap between the preset number (to x 196) and the camera (from x 262), clear of BPM Display's
 .equ TAG_H, 35                      @ tempo at the top left; its 1 px edge the camera's grey, its top right corner folded down
 .equ TAG_FOLD, 8                    @ the fold's side
-.equ TAG_FOLD_X, TAG_X + TAG_W - TAG_FOLD
+.equ TAG_FOLD_DX, TAG_W - TAG_FOLD
+.equ TAG_LEFT_X, 70                 @ BPM Display's dot at Right takes TAG_X; 5 px past the widest tempo that leaves room, 6 before the number
 .equ WHITE, 0xffffff
 .equ GREY, 0x838583                 @ the camera's outline
 .equ PL_PANEL, 0xd                  @ the preset list's panel
@@ -348,6 +350,7 @@ sl_tick:                            @ after the LED task's 1 ms sleep
     pop {r4, pc}
 1:  movw r0, #SL_WAIT
     str r0, [r4]
+    bl sl_follow
     pop.w {r4, lr}
 
 sl_poll:
@@ -1113,11 +1116,13 @@ sl_names_pack:                      @ -> r0 the bytes of sl_usbbuf: a MessagePac
     pop {r4-r7, pc}
 
 .thumb_func
-sl_top:                             @ after the top view's paint (r0 framebuffer): a sheet with setlist n's digit right of the preset number, its
-                                    @ bottom level with the preset number's
-    push {r4-r7, lr}                @ drawn into the framebuffer, which the next paint's copy keeps, so redrawn after every paint
-    sub sp, #20
+sl_top:                             @ after the top view's paint (r0 framebuffer): a sheet with setlist n's digit beside the preset number, its
+                                    @ bottom level with the preset number's, at sl_where's x
+    push {r4-r8, lr}                @ drawn into the framebuffer, which the next paint's copy keeps, so redrawn after every paint
+    sub sp, #24
     mov r4, r0
+    bl sl_where
+    mov r8, r0
     adr.w r7, sl_tag
     CALL WLOCK
     ldr r5, =PNUM
@@ -1125,36 +1130,51 @@ sl_top:                             @ after the top view's paint (r0 framebuffer
     EN r0
     it eq
     moveq r6, #0
+    mov.w r0, #-1                   @ the place the tick follows: none while the number or Setlists hides the tag
+    cmp r6, #0
+    it ne
+    movne r0, r8
+    str r0, [r7, #16]
+    cmp r8, #0
+    it eq
+    moveq r6, #0
     ldr r0, [r7]
-    orrs r0, r6
-    beq 3f                          @ neither shown nor to erase
+    cbz r0, 2f
+    ldr r1, [r7, #12]
+    cbz r6, 1f
+    cmp r1, r8
+    beq 2f
+1:  cmp r1, #TAG_LEFT_X             @ hidden or moved: erase where it was
+    itt eq
+    moveq r0, #1
+    streq r0, [r7, #20]             @ that erase may cut BPM Display's tempo, which only a Home paint redraws
+    ldr r2, [r7, #4]
+    movs r0, #0
+    movs r3, #TAG_W
+    mov ip, #TAG_H
+    bl sl_box
+2:  str r6, [r7]
+    cmp r6, #0
+    beq 3f
+    str r8, [r7, #12]
     ldr r2, [r5, #0xc]              @ the number's bottom: its top less its height (hx35_boldFont inks from its cell's row 0)
     ldr r0, [r5, #0x14]
     subs r2, r2, r0
-    cbnz r6, 1f
-    ldr r2, [r7, #4]                @ hidden: erase where it was
-1:  str r2, [r7, #4]
-    str r6, [r7]
-    movs r0, #TAG_H
-    str r0, [sp]
+    str r2, [r7, #4]
     movs r0, #0
-    str r0, [sp, #4]
-    str r0, [sp, #8]
-    movs r1, #TAG_X
+    mov r1, r8
     movs r3, #TAG_W
-    mov r0, r4
-    CALL FILL
-    cmp r6, #0
-    beq 3f
+    mov ip, #TAG_H
+    bl sl_box
     ldr r5, [r7, #4]                @ the sheet's bottom
     ldr r0, =GREY                   @ the sheet: grey, then black inside its edge
-    movs r1, #TAG_X
+    mov r1, r8
     mov r2, r5
     movs r3, #TAG_W
     mov ip, #TAG_H
     bl sl_box
     movs r0, #0
-    movs r1, #TAG_X + 1
+    add.w r1, r8, #1
     adds r2, r5, #1
     movs r3, #TAG_W - 2
     mov ip, #TAG_H - 2
@@ -1162,7 +1182,8 @@ sl_top:                             @ after the top view's paint (r0 framebuffer
     movs r6, #0                     @ the fold, row k from the top: black right of its diagonal, grey on it
 4:  adds r2, r5, #TAG_H - 1
     subs r2, r2, r6
-    add.w r1, r6, #TAG_FOLD_X
+    add.w r1, r8, r6
+    adds r1, #TAG_FOLD_DX
     push {r1, r2}
     ldr r0, =GREY
     movs r3, #1
@@ -1179,13 +1200,13 @@ sl_top:                             @ after the top view's paint (r0 framebuffer
     cmp r6, #TAG_FOLD
     blo 4b
     ldr r0, =GREY                   @ the folded flap's edges: down from the top, then across to the right edge
-    movs r1, #TAG_FOLD_X
+    add.w r1, r8, #TAG_FOLD_DX
     add.w r2, r5, #TAG_H - TAG_FOLD
     movs r3, #1
     mov ip, #TAG_FOLD
     bl sl_box
     ldr r0, =GREY
-    movs r1, #TAG_FOLD_X
+    add.w r1, r8, #TAG_FOLD_DX
     add.w r2, r5, #TAG_H - TAG_FOLD
     movs r3, #TAG_FOLD
     mov ip, #1
@@ -1204,8 +1225,9 @@ sl_top:                             @ after the top view's paint (r0 framebuffer
     str r1, [sp, #16]
     cmp r0, #'1'
     ite eq
-    moveq r3, #TAG_X + (TAG_W - 8) / 2
-    movne r3, #TAG_X + (TAG_W - 14) / 2
+    moveq r3, #(TAG_W - 8) / 2
+    movne r3, #(TAG_W - 14) / 2
+    add r3, r8
     adds r5, #2                     @ the cell's bottom: ink from its row 5, the digit's from the sheet's row 7
     str r5, [sp]
     movs r2, #1
@@ -1213,8 +1235,64 @@ sl_top:                             @ after the top view's paint (r0 framebuffer
     mov r0, r4
     CALL DRAW_TEXT
 3:  CALL WUNLOCK
-    add sp, #20
-    pop {r4-r7, pc}
+    add sp, #24
+    pop {r4-r8, pc}
+
+.thumb_func
+sl_where:                           @ -> r0 the sheet's x, or 0 for none
+.if SL_BPM
+    push {r4, lr}
+    movs r0, #SETTING_BPM_DOT
+    movs r1, #SETTING_BPM_DOT_MAX
+    movs r2, #SETTING_BPM_DOT_DEFAULT
+    bl hxtra_setting_get
+    cmp r0, #SL_DOT_RIGHT           @ Both keeps TAG_X, under its right dot: this branch goes when Both is removed
+    bne 8f
+    movs r0, #SETTING_BPM_FONT
+    movs r1, #SETTING_BPM_FONT_MAX
+    movs r2, #SETTING_BPM_FONT_DEFAULT
+    bl hxtra_setting_get
+    movs r4, #1
+    lsls r4, r0
+    tst r4, #SL_FONTS_LEFT
+    bne 7f
+    tst r4, #SL_FONTS_LEFT_NO_X
+    beq 9f
+    CALL SL_EXTERNAL                @ the stock flag BPM Display adds " X" for, which reaches TAG_LEFT_X in these sizes
+    cbnz r0, 9f
+7:  movs r0, #TAG_LEFT_X
+    pop {r4, pc}
+8:  movs r0, #TAG_X
+    pop {r4, pc}
+9:  movs r0, #0
+    pop {r4, pc}
+.else
+    movs r0, #TAG_X
+    bx lr
+.endif
+
+.thumb_func
+sl_follow:                          @ the tick: the repaints sl_top cannot ask for from inside a paint
+    push {r4, lr}
+    adr.w r4, sl_tag
+    ldr r0, [r4, #20]
+    cbz r0, 1f
+    movs r0, #0
+    str r0, [r4, #20]
+    movs r1, #1                     @ list A alone: BPM Display redraws its tempo over the erased sheet
+    CALL REDRAW
+1:  ldr r0, [r4, #16]
+    adds r0, #1
+    beq 9f
+    bl sl_where
+    ldr r1, [r4, #16]
+    cmp r0, r1
+    beq 9f
+    str r0, [r4, #16]               @ asked once: off Home, the paint that brings Home back places it anyway
+    movs r0, #1                     @ " X" comes and goes with no top view paint; list A paints first, so the tempo is drawn before
+    movs r1, #1                     @ the sheet goes over it or erases it
+    CALL REDRAW
+9:  pop {r4, pc}
 
 sl_box:                             @ (r4 framebuffer, r0 colour, r1 x, r2 y, r3 w, ip h): a filled box, from its bottom left
     push {r4, lr}
@@ -1270,10 +1348,11 @@ sl_hint:
 sl_title:
     .asciz "Rename Setlist"
 .balign 4
-sl_tag:                             @ the setlist sheet at the screen's left: 1 while shown, its bottom, its digit
+sl_tag:                             @ the setlist sheet: 1 while shown, its bottom, its digit, its x, sl_where's last place (-1: none), a Home paint owed
     .word 0, 0
     .ascii "1"
     .byte 0, 0, 0
+    .word TAG_X, -1, 0
 .balign 4
 sl_dest:
     .word 0                         @ the Save screen's setlist + 1; 0: the current one

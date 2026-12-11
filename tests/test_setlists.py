@@ -1,16 +1,24 @@
 """tools/features/setlists.py and src/m4/setlists.s: the handlers in unicorn (tests/m4emu.py) against stubbed firmware: the preset
 load's current and explicit setlists, CC 32 and Program Change, the tick's poll of the Setlists and Setlist settings, the creation of
 missing setlists, and the stock behaviour while Setlists is Off."""
+import re
 import struct
 
+import pytest
+
 import features
+import image_store
+import patch_menu as pm
 import setting_ids
-from features import setlists as sl
+from features import bpm, setlists as sl
+from firmware import stock_entry
 
 MODS = features.load()
 IDS = setting_ids.by_name()
 ID = IDS['setlists.current']
 EN_ID = IDS['setlists.enabled']
+DOT_ID, FONT_ID = IDS['bpm.dot'], IDS['bpm.font']
+EXTERNAL = 0x28d9685c                                     # the stock flag BPM Display adds " X" for
 MOD = 0x28e60000
 GET_VALUE, VIRT_SET, STOCK_LOAD = 0x28e1f844, 0x28700400, 0x28700600
 CUR = 0x2822a2e4
@@ -41,12 +49,14 @@ def cstr(m, va, n=64):
 
 
 class Setlists:
-    def __init__(self, m4emu, current=0, slot=41, busy=0, missing=(), enabled=1, made=1):
-        if 'code' not in _code:
-            _code['code'] = m4emu.assemble('src/m4/setlists.s', MODS, IDS, virt_set=VIRT_SET, inc={'load.inc': INC, 'usb.inc': '.equ CMD, 0x64' + chr(10)})
-        code, self.sym = _code['code']
+    def __init__(self, m4emu, current=0, slot=41, busy=0, missing=(), enabled=1, made=1, has_bpm=True):
+        if has_bpm not in _code:
+            _code[has_bpm] = m4emu.assemble('src/m4/setlists.s', MODS, IDS, virt_set=VIRT_SET, inc={
+                'load.inc': INC, 'usb.inc': '.equ CMD, 0x64' + chr(10), 'place.inc': sl.place_inc(has_bpm)})
+        code, self.sym = _code[has_bpm]
         self.m = m = m4emu.M4(code, MOD)
         self.value, self.missing, self.enabled = None, set(missing), enabled
+        self.bpm, self.external = {}, 0                   # BPM Display's settings by ID (unset: its defaults), the " X" flag
         m.u32(self.at('sl_data') + 0xc, enabled)
         m.u32(self.at('sl_data') + 0x10, made)
         m.u32(CUR, current)
@@ -55,6 +65,7 @@ class Setlists:
         m.stub(STOCK_LOAD)
         m.stub(GET_REF, lambda m: (m.u32(m.reg('r0'), current), m.u32(m.reg('r0') + 4, slot), m.reg('r0', 0)))
         m.stub(BUSY, lambda m: m.reg('r0', busy))
+        m.stub(EXTERNAL, lambda m: m.reg('r0', self.external))
         for fn in (CRIT_IN, CRIT_OUT, KICK, REPLY, SAME_PRESET, LOCK, UNLOCK, INIT_TAIL, NAME_GET, SAVE_PRESET, SWAP, WLOCK, WUNLOCK,
                    LIST_SEL, RECT_VIS, IMG_VIS, TEXT_VIS, REDRAW, SET_VIEW, SET_PANEL, RENAME_STOCK, WRITE_DIR,
                    PARSE_DIR, *HOOKED.values()):
@@ -91,6 +102,14 @@ class Setlists:
         if m.reg('r0') == EN_ID:
             m.write(m.reg('r1'), struct.pack('<BxxxI', 2, self.enabled))
             m.reg('r0', 0)
+            return
+        if m.reg('r0') in (DOT_ID, FONT_ID):
+            value = self.bpm.get(m.reg('r0'))
+            if value is None:
+                m.reg('r0', -3 & 0xffffffff)
+            else:
+                m.write(m.reg('r1'), struct.pack('<BxxxI', 2, value))
+                m.reg('r0', 0)
             return
         if self.value is None:
             m.reg('r0', -3 & 0xffffffff)
@@ -668,9 +687,10 @@ def top(s, width, visible=1, top_y=237, height=35):
 SHEET_X = 210                       # the sheet's left: centred between the preset number and the snapshot camera
 
 
-def sheet(digit, x=SHEET_X + 13, y=202):
-    """What sl_top draws for setlist digit: erased, the sheet's grey edge and black inside, its top right corner folded, the digit."""
-    g, top, fx, X = 0x838583, y + 34, SHEET_X + 32, SHEET_X
+def sheet(digit, x=None, y=202, X=SHEET_X):
+    """What sl_top draws for setlist digit at left X: erased, the sheet's grey edge and black inside, its top right corner folded, the digit."""
+    g, top, fx = 0x838583, y + 34, X + 32
+    x = X + 13 if x is None else x
     fold = []
     for k in range(8):
         fold.append(('fill', fx + k, top - k, 1, 1, g, 0))
@@ -701,3 +721,147 @@ def test_no_tag_while_the_number_is_hidden(m4emu):
     assert top(s, 60, visible=0) == [('fill', SHEET_X, 202, 40, 35, 0, 0)]
     assert top(s, 60, visible=0) == []
     assert top(s, 60)[-1][1] == b'2'
+
+
+# ---- the tag's place with BPM Display's dot (sl_where): Dot Position Right takes x 210, so the tag goes left of the preset number
+LEFT_X = 70                         # 5 px past the widest tempo that leaves room (L "200" inks to x 64), 6 px before the number (x 116)
+BPM = {s.key: s.values for s in bpm.SETTINGS}
+DOT = {v: i for i, v in enumerate(BPM['dot'])}
+FONT = {v: i for i, v in enumerate(BPM['font'])}
+
+
+def with_bpm(s, dot, font=None, external=0):
+    s.bpm = {DOT_ID: DOT[dot]}
+    if font is not None:
+        s.bpm[FONT_ID] = FONT[font]
+    s.external = external
+
+
+def test_tag_stays_at_210_with_the_dot_left_off_or_both(m4emu):
+    s = Setlists(m4emu, current=3)
+    assert top(s, 60) == sheet(b'4'), 'the defaults: dot Left'
+    for dot in (b'Left', b'Off', b'Both'):  # Both: until it is removed
+        with_bpm(s, dot, b'XL', external=1)
+        assert top(s, 60) == sheet(b'4'), dot
+
+
+def test_tag_goes_left_with_the_dot_right_where_the_tempo_leaves_room(m4emu):
+    for font, external in ((b'S', 0), (b'S', 1), (b'Off', 1), (b'M', 0), (b'L', 0)):
+        s = Setlists(m4emu, current=3)
+        with_bpm(s, b'Right', font, external)
+        assert top(s, 60) == sheet(b'4', X=LEFT_X), (font, external)
+        assert s.m.u32(s.at('sl_tag') + 20) == 0, 'nothing erased: no Home paint owed'
+
+
+def test_tag_hides_with_the_dot_right_where_the_tempo_reaches_it(m4emu):
+    for font, external in ((b'XL', 0), (b'XL', 1), (b'M', 1), (b'L', 1)):
+        s = Setlists(m4emu, current=3)
+        with_bpm(s, b'Right', font, external)
+        assert top(s, 60) == [], (font, external)
+
+
+def test_without_bpm_display_the_tag_stays_at_210(m4emu):
+    s = Setlists(m4emu, current=3, has_bpm=False)
+    with_bpm(s, b'Right', b'XL', external=1)
+    assert top(s, 60) == sheet(b'4')
+    assert s.m.calls(EXTERNAL) == [] and not [r for r in s.m.calls(GET_VALUE) if r[0] in (DOT_ID, FONT_ID)]
+
+
+def test_a_moved_tag_erases_its_old_place_first(m4emu):
+    s = Setlists(m4emu, current=3)
+    top(s, 60)
+    with_bpm(s, b'Right', b'L')
+    assert top(s, 60) == [('fill', SHEET_X, 202, 40, 35, 0, 0), *sheet(b'4', X=LEFT_X)]
+    assert s.m.u32(s.at('sl_tag') + 20) == 0, 'the erase at 210 is clear of the tempo'
+    with_bpm(s, b'Left')
+    assert top(s, 60) == [('fill', LEFT_X, 202, 40, 35, 0, 0), *sheet(b'4')]
+    assert s.m.u32(s.at('sl_tag') + 20) == 1, 'the erase on the left may cut the tempo: a Home paint owed'
+
+
+def test_x_appearing_hides_the_left_tag_and_the_tempo_is_repainted(m4emu):
+    s = Setlists(m4emu, current=3)
+    with_bpm(s, b'Right', b'L')
+    top(s, 60)
+    s.m.call(s.at('sl_follow'))
+    assert s.m.calls(REDRAW) == [], 'the place unchanged: no repaint'
+    s.external = 1
+    s.m.call(s.at('sl_follow'))
+    assert [r[:2] for r in s.m.calls(REDRAW)] == [(1, 1)], 'no top view paint follows " X": both lists, the tempo first'
+    s.m.call(s.at('sl_follow'))
+    assert len(s.m.calls(REDRAW)) == 1, 'asked once'
+    assert top(s, 60) == [('fill', LEFT_X, 202, 40, 35, 0, 0)]
+    s.m.log.clear()
+    s.m.call(s.at('sl_follow'))
+    assert [r[:2] for r in s.m.calls(REDRAW)] == [(0, 1)], 'the Home paint the erase owes the tempo'
+    s.m.log.clear()
+    s.m.call(s.at('sl_follow'))
+    assert s.m.calls(REDRAW) == []
+
+
+def test_x_going_brings_the_left_tag_back(m4emu):
+    s = Setlists(m4emu, current=3)
+    with_bpm(s, b'Right', b'M', external=1)
+    assert top(s, 60) == []
+    s.external = 0
+    s.m.call(s.at('sl_follow'))
+    assert [r[:2] for r in s.m.calls(REDRAW)] == [(1, 1)], 'the tempo without " X" painted before the tag'
+    assert top(s, 60) == sheet(b'4', X=LEFT_X)
+
+
+def test_nothing_to_follow_while_the_number_hides_the_tag_or_before_a_paint(m4emu):
+    s = Setlists(m4emu, current=3)
+    with_bpm(s, b'Right', b'L')
+    s.m.call(s.at('sl_follow'))
+    top(s, 60, visible=0)
+    s.external = 1
+    s.m.call(s.at('sl_follow'))
+    assert s.m.calls(REDRAW) == []
+
+
+def test_the_poll_follows_the_tag(m4emu):
+    s = Setlists(m4emu, current=3)
+    with_bpm(s, b'Right', b'L')
+    top(s, 60)
+    s.external = 1
+    s.m.u32(s.at('sl_data'), 3000 + 49)
+    s.m.call(s.at('sl_tick'))
+    assert [r[:2] for r in s.m.calls(REDRAW)][:1] == [(1, 1)]
+
+
+def ink(e7, e8, font, text):
+    """The last column of text's ink, from its left edge: glyph widths and the font's spacing, as the text widget measures."""
+    count, table = image_store.font(e7, font)
+    spacing = struct.unpack_from('<I', e7, image_store.record(e7, font) + 20)[0]
+    x, last = 0, None
+    for c in text:
+        h, w, item = image_store.glyph(e7, table, ord(c))
+        off, _ = image_store.item(e8, item)
+        px = struct.unpack_from(f'<{w * h}H', e8, off)
+        cols = [i for i in range(w) if any(px[i * h:(i + 1) * h])]
+        last = x + cols[-1] if cols else last
+        x += w + spacing
+    return last
+
+
+@pytest.mark.firmware
+def test_left_x_clears_the_tempo_and_the_preset_number():
+    e7, e8 = stock_entry(7), stock_entry(8)
+    names = (b'hx21_boldFont', b'hx21_regularFont', b'hx28_boldFont', b'hx28_lightFont', b'hx35_boldFont', b'hx41_lightFont')
+    numbers = re.search(r'bpm_fonts:.*\n\s*\.byte ([\d, ]+)', open(f'{pm.ROOT}/src/m4/bpm.s').read()).group(1)
+    fonts = [int(n) for n in numbers.split(',')]                  # Font Size's values as font numbers; 0: Off
+    tempos = [str(t) for t in range(20, 241)]
+    for size, number in zip(BPM['font'], fonts):
+        if number == 0:
+            continue
+        plain = max(ink(e7, e8, names[number], t) for t in tempos)
+        x = plain if number == 4 else max(ink(e7, e8, names[number], t + ' X') for t in tempos)   # 35 Bold has no " X"
+        right = 2 + (plain if size in sl.LEFT_FITS_NO_X else x)   # the tempo widget's left at x 2
+        if size in sl.LEFT_FITS + sl.LEFT_FITS_NO_X:
+            assert right + 1 < LEFT_X, (size, right)
+            if size in sl.LEFT_FITS_NO_X:
+                assert 2 + x + 1 >= LEFT_X, (size, 'needs no " X" only when " X" reaches the tag')
+        else:
+            assert 2 + plain + 1 >= LEFT_X, (size, 'hidden only when the tempo reaches the tag')
+    presets = [f'{b:02d}{c}' for b in range(1, 43) for c in 'ABC'] + [f'{n:03d}' for n in range(126)]
+    left = min(160 - (ink(e7, e8, names[4], n) + 2) // 2 for n in presets)  # anchor 7 centres it on x 160; either rounding
+    assert LEFT_X + 40 < left, left
